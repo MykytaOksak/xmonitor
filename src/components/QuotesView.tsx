@@ -148,8 +148,9 @@ function SyncClock({
           letterSpacing: '.06em',
         }}
       >
-        {/* No dot: the word carries the state, and blinks while updating. */}
-        <span style={{ color: st.color, animation: st.blink ? 'blink 1s infinite' : undefined }}>
+        {/* No dot: the word carries the state; a light wave runs across it
+            left to right while updating. */}
+        <span className={st.blink ? 'syncwave' : undefined} style={st.blink ? undefined : { color: st.color }}>
           {st.word}
         </span>
       </span>

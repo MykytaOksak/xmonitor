@@ -172,3 +172,25 @@ button {
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* UPDATING: a band in the SYNCED grey sweeps across the dimmer word left to
+   right, then the word rests. The gradient is 2.5x the text width, so its
+   visible window is 40% of it: at 100% the window shows only the plain right
+   end, at 0% only the plain left end, and the band (40–60%) passes through in
+   between. Sweep for the first half of the cycle, hold still for the second. */
+.syncwave {
+  background: linear-gradient(90deg, #565656 0%, #565656 40%, #8a8a8a 50%, #565656 60%, #565656 100%);
+  background-size: 250% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: syncwave 3.6s ease-in-out infinite;
+}
+@keyframes syncwave {
+  0% { background-position: 100% 0; }
+  50%, 100% { background-position: 0% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .syncwave { animation: none; color: #8a8a8a; background: none; }
+}
