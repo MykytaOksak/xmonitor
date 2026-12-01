@@ -13,6 +13,7 @@ import { canReadVault } from '../engine/rates';
 import { loadTickers, searchTickers, type Ticker } from '../engine/tickers';
 import { useApp } from '../state/store';
 import { C, capsLabel, mono, sans } from '../theme';
+import { useIsPhone } from '../useResponsive';
 import { NetLogo, UnitInput } from './ui';
 
 type LegDraft = CustomLeg;
@@ -74,6 +75,10 @@ function LegPicker({
               placeholder={
                 NET(net).kind === 'solana' ? 'mint address' : leg.wrapped ? 'vault address' : '0x…'
               }
+              aria-label={`${label} token address`}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
               style={{ ...inputStyle, flex: 1, minWidth: 0 }}
             />
             <input
@@ -83,7 +88,9 @@ function LegPicker({
                 onChange({ ...leg, decimals: isNaN(v) ? 0 : Math.min(36, v) });
               }}
               title="Token decimals"
-              style={{ ...inputStyle, width: 46, textAlign: 'center', flex: 'none' }}
+              aria-label="Token decimals"
+              inputMode="numeric"
+              style={{ ...inputStyle, width: 52, textAlign: 'center', flex: 'none' }}
             />
           </div>
           {canReadVault(net) && (
@@ -153,11 +160,15 @@ function TickerPicker({
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder={chosen ? `${chosen}  —  type to change` : 'search ticker, e.g. SPY'}
+        aria-label="Search instrument"
+        spellCheck={false}
+        autoCapitalize="characters"
+        autoCorrect="off"
         style={inputStyle}
       />
       {err && <span style={{ ...sans(10), color: C.red }}>Could not load instruments: {err}</span>}
       {query.trim() !== '' && (
-        <div style={{ maxHeight: 132, overflowY: 'auto', border: `1px solid ${C.borderFaint}` }}>
+        <div style={{ maxHeight: 176, overflowY: 'auto', border: `1px solid ${C.borderFaint}` }}>
           {hits.length === 0 && (
             <div style={{ padding: '7px 9px', ...sans(11), color: C.label }}>
               {all.length === 0 ? 'loading instruments…' : 'no match'}
@@ -181,7 +192,7 @@ function TickerPicker({
                   width: '100%',
                   gap: 8,
                   textAlign: 'left',
-                  padding: '7px 9px',
+                  padding: '10px 9px',
                   background: active ? C.greenBg08 : 'transparent',
                   border: 'none',
                   borderBottom: `1px solid ${C.divider}`,
@@ -225,7 +236,23 @@ function TickerPicker({
 
 export function CustomPairDialog() {
   const s = useApp();
+  const phone = useIsPhone();
   const nets = useMemo(customPairNetworks, []);
+  const close = () => s.set({ customPairOpen: false });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && useApp.getState().set({ customPairOpen: false });
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+  // The four top fields are fixed widths on desktop; a phone lays them out
+  // two to a row at whatever width it has.
+  const field = (w: number): React.CSSProperties => ({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 6,
+    minWidth: 0,
+    ...(phone ? { flex: '1 1 40%' } : { width: w }),
+  });
   const [t0, setT0] = useState('');
   const [t1, setT1] = useState('USDC');
   const [notional, setNotional] = useState('50000');
@@ -278,7 +305,7 @@ export function CustomPairDialog() {
 
   return (
     <div
-      onClick={() => s.set({ customPairOpen: false })}
+      onClick={close}
       style={{
         position: 'fixed',
         inset: 0,
@@ -286,14 +313,20 @@ export function CustomPairDialog() {
         background: 'rgba(0,0,0,.6)',
         display: 'grid',
         placeItems: 'center',
-        padding: 24,
+        padding: phone ? 8 : 24,
       }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="New custom pair"
         onClick={(e) => e.stopPropagation()}
         style={{
           width: 'min(760px, 100%)',
-          maxHeight: '86vh',
+          // dvh: the on-screen keyboard and browser bars must not push the
+          // footer buttons out of reach.
+          maxHeight: phone ? 'calc(100dvh - 16px)' : '86vh',
+          minWidth: 0,
           display: 'flex',
           flexDirection: 'column',
           background: C.dropdown,
@@ -311,7 +344,9 @@ export function CustomPairDialog() {
         >
           <span style={{ ...capsLabel(9), letterSpacing: '.1em' }}>NEW CUSTOM PAIR</span>
           <button
-            onClick={() => s.set({ customPairOpen: false })}
+            className="tap"
+            aria-label="Close"
+            onClick={close}
             style={{
               marginLeft: 'auto',
               background: 'transparent',
@@ -327,33 +362,43 @@ export function CustomPairDialog() {
           </button>
         </div>
 
-        <div style={{ flex: 1, overflowY: 'auto', padding: 14 }}>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: phone ? 12 : 14 }}>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: 132 }}>
+            <div style={field(132)}>
               <span style={capsLabel(9)}>BASE SYMBOL</span>
               <input
+                aria-label="Base symbol"
+                spellCheck={false}
+                autoCapitalize="characters"
+                autoCorrect="off"
                 value={t0}
                 onChange={(e) => setT0(e.target.value.trim())}
                 placeholder="MYUSD"
                 style={inputStyle}
               />
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: 132 }}>
+            <div style={field(132)}>
               <span style={capsLabel(9)}>QUOTE SYMBOL</span>
               <input
+                aria-label="Quote symbol"
+                spellCheck={false}
+                autoCapitalize="characters"
+                autoCorrect="off"
                 value={t1}
                 onChange={(e) => setT1(e.target.value.trim())}
                 placeholder="USDC"
                 style={inputStyle}
               />
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: 168 }}>
+            <div style={field(168)}>
               <span style={capsLabel(9)}>VOLUME</span>
-              <UnitInput prefix="$" value={notional} onChange={setNotional} fontSize={13} />
+              <UnitInput prefix="$" label="Volume" value={notional} onChange={setNotional} fontSize={13} />
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: 86 }}>
+            <div style={field(86)}>
               <span style={capsLabel(9)}>DECIMALS</span>
               <input
+                aria-label="Price decimals"
+                inputMode="numeric"
                 value={dp}
                 onChange={(e) => setDp(e.target.value.replace(/[^0-9]/g, ''))}
                 title="Price decimal places in the table"
@@ -374,6 +419,8 @@ export function CustomPairDialog() {
               return (
                 <div key={n} style={{ background: on ? C.drawer : 'transparent' }}>
                   <button
+                    role="checkbox"
+                    aria-checked={on}
                     onClick={() => toggleNet(n)}
                     style={{
                       display: 'flex',
@@ -381,7 +428,7 @@ export function CustomPairDialog() {
                       gap: 9,
                       width: '100%',
                       textAlign: 'left',
-                      padding: '8px 10px',
+                      padding: phone ? '12px 10px' : '8px 10px',
                       background: 'transparent',
                       border: 'none',
                       borderBottom: `1px solid ${C.divider}`,
@@ -414,7 +461,16 @@ export function CustomPairDialog() {
                     )}
                   </button>
                   {on && (
-                    <div style={{ display: 'flex', gap: 12, padding: '10px 10px 14px 31px' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        // Two leg pickers side by side leave ~80px for an
+                        // address on a phone; stack them instead.
+                        flexDirection: phone ? 'column' : 'row',
+                        gap: phone ? 14 : 12,
+                        padding: phone ? '10px 10px 14px' : '10px 10px 14px 31px',
+                      }}
+                    >
                       {isCexNet(n) ? (
                         <TickerPicker
                           net={n}
@@ -454,12 +510,12 @@ export function CustomPairDialog() {
             borderTop: `1px solid ${C.borderFaint}`,
           }}
         >
-          <span style={{ ...sans(11), color: C.label }}>
+          <span style={{ ...sans(11), color: C.label, minWidth: 0 }}>
             {readyNets.length} network{readyNets.length === 1 ? '' : 's'} ready
             {!symbolsOk && t0 && t1 && t0 === t1 ? ' · symbols must differ' : ''}
           </span>
           <button
-            onClick={() => s.set({ customPairOpen: false })}
+            onClick={close}
             style={{ ...btn, marginLeft: 'auto', color: C.secondary, border: `1px solid ${C.borderMid}` }}
           >
             Cancel
@@ -484,6 +540,8 @@ export function CustomPairDialog() {
 }
 
 const inputStyle: React.CSSProperties = {
+  width: '100%',
+  minWidth: 0,
   background: C.header,
   border: `1px solid ${C.borderInput}`,
   color: C.text,
@@ -500,7 +558,9 @@ const selectStyle: React.CSSProperties = {
 };
 
 const btn: React.CSSProperties = {
-  padding: '7px 14px',
+  padding: '9px 14px',
+  flex: 'none',
+  whiteSpace: 'nowrap',
   background: 'transparent',
   cursor: 'pointer',
   ...mono(11, 500),

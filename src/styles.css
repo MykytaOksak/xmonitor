@@ -5,11 +5,33 @@ body,
   height: 100%;
 }
 
+html {
+  /* Phones must not inflate text in landscape or flash grey on every tap. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   background: #070707;
   font-family: 'IBM Plex Sans', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   color: #eaeaea;
+  /* The shell is a fixed frame with its own scrollers: no pull-to-refresh or
+     rubber-banding of the whole page, no double-tap zoom delay. */
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
+
+/* The app frame. 100vh on a phone is the height with the browser bars hidden,
+   which pushed the bottom of the layout under the toolbar; dvh tracks the
+   visible area. Insets keep it clear of the notch / home bar when installed. */
+.appshell {
+  height: 100vh;
+  height: 100dvh;
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
 }
 
 /* Fixed full-viewport grain overlay (feTurbulence noise), above content. */
@@ -40,10 +62,67 @@ body::before {
 
 input {
   font-family: 'IBM Plex Mono', monospace;
+  border-radius: 0;
 }
 
-input:focus {
+input:focus,
+select:focus {
   outline: none;
+}
+
+/* Keyboard focus stays visible on fields that drop the native outline. */
+input:not([type='checkbox']):focus-visible,
+select:focus-visible {
+  box-shadow: inset 0 0 0 1px rgba(70, 178, 123, 0.55);
+}
+
+button:focus-visible,
+[role='button']:focus-visible {
+  outline: 1px solid rgba(70, 178, 123, 0.7);
+  outline-offset: 1px;
+}
+
+@media (pointer: coarse) {
+  /* iOS Safari zooms the page into any focused field set under 16px. */
+  input:not([type='checkbox']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  input[type='checkbox'] {
+    width: 18px;
+    height: 18px;
+    flex: none;
+  }
+
+  /* Small glyph controls keep their look but get a finger-sized hit area. */
+  .segbtn {
+    min-height: 34px;
+  }
+
+  .chipbtn {
+    min-height: 32px;
+  }
+
+  .tap {
+    position: relative;
+  }
+
+  .tap::after {
+    content: '';
+    position: absolute;
+    inset: -11px;
+  }
+}
+
+/* Horizontal chip strips scroll without showing a bar. */
+.noscrollbar {
+  scrollbar-width: none;
+}
+
+.noscrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 input::placeholder {
@@ -54,22 +133,26 @@ button {
   border-radius: 0;
 }
 
-/* Hover states (inline styles carry the resting background, so !important). */
-.hoverrow:hover {
-  background: rgba(255, 255, 255, 0.022) !important;
-}
+/* Hover states apply only where a pointer can hover: on touch they would
+   stick to the last tapped row. */
+@media (hover: hover) {
+  /* Hover states (inline styles carry the resting background, so !important). */
+  .hoverrow:hover {
+    background: rgba(255, 255, 255, 0.022) !important;
+  }
 
-.opprow:hover {
-  background: rgba(255, 255, 255, 0.03) !important;
-}
+  .opprow:hover {
+    background: rgba(255, 255, 255, 0.03) !important;
+  }
 
-.gearbtn:hover {
-  color: #cfcfcf !important;
-}
+  .gearbtn:hover {
+    color: #cfcfcf !important;
+  }
 
-/* View-mode menu rows (the active row carries its own green tint instead). */
-.moderow:hover {
-  background: rgba(255, 255, 255, 0.05) !important;
+  /* View-mode menu rows (the active row carries its own green tint instead). */
+  .moderow:hover {
+    background: rgba(255, 255, 255, 0.05) !important;
+  }
 }
 
 * {

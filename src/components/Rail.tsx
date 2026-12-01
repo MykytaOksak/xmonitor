@@ -29,7 +29,7 @@ export function Rail({ horizontal = false }: { horizontal?: boolean }) {
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
-          ...(horizontal ? { padding: '0 16px' } : { marginBottom: 22 }),
+          ...(horizontal ? { padding: '0 12px' } : { marginBottom: 22 }),
         }}
       >
         <Logo size={32} />
@@ -38,6 +38,7 @@ export function Rail({ horizontal = false }: { horizontal?: boolean }) {
         <button
           key={it.view}
           onClick={() => setView(it.view)}
+          aria-current={view === it.view ? 'page' : undefined}
           style={{
             border: 'none',
             cursor: 'pointer',
@@ -49,7 +50,7 @@ export function Rail({ horizontal = false }: { horizontal?: boolean }) {
             alignItems: 'center',
             justifyContent: 'center',
             ...(horizontal
-              ? { flex: 1, padding: '13px 0' }
+              ? { flex: 1, minWidth: 0, padding: '15px 0' }
               : { padding: '16px 0', writingMode: 'vertical-rl' }),
           }}
         >

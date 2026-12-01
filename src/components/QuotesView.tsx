@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { NET, type NetworkId } from '../config/networks';
 import { allPairs, isCustomPair, pairName, type PairConfig } from '../config/pairs';
 import { computeBest, tagFor } from '../engine/arb';
@@ -110,11 +111,13 @@ function SyncClock({
   vm,
   showLabel = false,
   size = 10,
+  dotSize = 5,
 }: {
   vm: PairVM;
   /** One pair has room for the state word; panes show just the dot + clock. */
   showLabel?: boolean;
   size?: number;
+  dotSize?: number;
 }) {
   // The age is read on hover, so keep it honest between store updates.
   useTick(1000, vm.at > 0);
@@ -148,7 +151,7 @@ function SyncClock({
         ...mono(size, 500),
       }}
     >
-      <StatusDot color={st.dot} blink={st.blink} />
+      <StatusDot color={st.dot} blink={st.blink} size={dotSize} />
       {showLabel && <span style={{ color: st.color }}>{st.word}</span>}
       <span className="tnum" style={{ color: showLabel ? C.text : C.secondary }}>
         {fmtClock(vm.at)}
@@ -185,6 +188,8 @@ function PairPicker({
   top?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const phone = useIsPhone();
   const [hint, setHint] = useState<string | null>(null);
   // Two-click removal: a stray click must not delete a pair the user configured.
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
@@ -196,58 +201,80 @@ function PairPicker({
   useEffect(() => {
     if (!open) return;
     setConfirmRemove(null);
-    const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onOpenChange(false);
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (!ref.current?.contains(t) && !panelRef.current?.contains(t)) onOpenChange(false);
     };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onOpenChange(false);
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [open, onOpenChange]);
 
-  return (
-    <div ref={ref} style={{ position: 'relative', minWidth: 0 }}>
-      <button
-        onClick={() => onOpenChange(!open)}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          maxWidth: '100%',
-          background: 'transparent',
-          border: 'none',
-          padding: 0,
-          cursor: 'pointer',
-          color: C.text,
-        }}
-      >
-        <span
-          style={{
-            ...titleStyle,
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-          }}
-        >
-          {title}
-        </span>
-        <span style={{ color: C.label, fontSize: caretSize, flex: 'none' }}>▾</span>
-      </button>
-      {open && (
+  const panel = (
+    <div
+      ref={panelRef}
+      role="listbox"
+      aria-label="Pairs"
+      style={{
+        ...(phone
+          ? {
+              position: 'relative',
+              width: 'min(420px, 100%)',
+              // Leaves the dimmed app visible above and below the dialog.
+              maxHeight: 'min(560px, calc(100dvh - 96px))',
+            }
+          : {
+              position: 'absolute',
+              top,
+              left: 0,
+              minWidth: 280,
+              maxWidth: 'calc(100vw - 24px)',
+              zIndex: 20,
+              // Never taller than the screen it opens on (short / landscape phones).
+              maxHeight: 'min(420px, calc(100dvh - 150px))',
+            }),
+        background: C.dropdown,
+        border: '1px solid rgba(255,255,255,.14)',
+        boxShadow: '0 12px 40px rgba(0,0,0,.6)',
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
+      {phone && (
         <div
           style={{
-            position: 'absolute',
-            top,
-            left: 0,
-            minWidth: 280,
-            background: C.dropdown,
-            border: '1px solid rgba(255,255,255,.14)',
-            zIndex: 20,
-            boxShadow: '0 12px 40px rgba(0,0,0,.6)',
-            maxHeight: 420,
             display: 'flex',
-            flexDirection: 'column',
+            alignItems: 'center',
+            padding: '14px 14px 12px',
+            borderBottom: `1px solid ${C.border}`,
+            flex: 'none',
           }}
         >
-          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+          <span style={{ ...capsLabel(10), letterSpacing: '.1em' }}>Select pair</span>
+          <button
+            className="tap"
+            aria-label="Close"
+            onClick={() => onOpenChange(false)}
+            style={{
+              marginLeft: 'auto',
+              background: 'transparent',
+              border: 'none',
+              padding: 0,
+              cursor: 'pointer',
+              ...mono(16, 500),
+              lineHeight: 1,
+              color: C.secondary,
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
           {vms.map((v) => (
             <button
               key={v.pair.id}
@@ -261,7 +288,7 @@ function PairPicker({
                 gap: 10,
                 width: '100%',
                 textAlign: 'left',
-                padding: '10px 13px',
+                padding: phone ? '14px 14px' : '12px 13px',
                 background: v.pair.id === selId ? 'rgba(255,255,255,.05)' : 'transparent',
                 border: 'none',
                 borderBottom: `1px solid ${C.divider}`,
@@ -274,7 +301,18 @@ function PairPicker({
                 size={6}
                 color={v.disabled ? C.label : v.hasError ? C.red : C.green}
               />
-              <span style={{ ...sans(12, 600), color: v.disabled ? C.label : C.text }}>{v.name}</span>
+              <span
+                style={{
+                  ...sans(phone ? 15 : 12, 600),
+                  color: v.disabled ? C.label : C.text,
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {v.name}
+              </span>
               <span
                 className="tnum"
                 style={{ marginLeft: 'auto', fontSize: 11, color: v.disabled ? C.label : C.secondary }}
@@ -283,6 +321,7 @@ function PairPicker({
               </span>
               {isCustomPair(v.pair.id) && (
                 <span
+                  className="tap"
                   role="button"
                   tabIndex={0}
                   title={confirmRemove === v.pair.id ? 'Click again to remove' : 'Remove custom pair'}
@@ -309,7 +348,7 @@ function PairPicker({
                 </span>
               )}
               <span
-                className="tnum"
+                className="tnum tap"
                 style={{
                   fontSize: 11,
                   color: C.secondary,
@@ -366,7 +405,7 @@ function PairPicker({
                 alignItems: 'center',
                 gap: 8,
                 textAlign: 'left',
-                padding: '10px 13px',
+                padding: '12px 13px',
                 background: 'transparent',
                 border: 'none',
                 cursor: 'pointer',
@@ -399,12 +438,66 @@ function PairPicker({
             >
               {hint ?? ' '}
             </span>
-          </div>
-        </div>
-      )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div ref={ref} style={{ position: 'relative', minWidth: 0 }}>
+      <button
+        className="tap"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => onOpenChange(!open)}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          maxWidth: '100%',
+          background: 'transparent',
+          border: 'none',
+          padding: 0,
+          cursor: 'pointer',
+          color: C.text,
+        }}
+      >
+        <span
+          style={{
+            ...titleStyle,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
+          {title}
+        </span>
+        <span style={{ color: C.label, fontSize: caretSize, flex: 'none' }}>▾</span>
+      </button>
+      {open &&
+        (phone
+          ? createPortal(
+              // On a phone the list is a centred dialog over the whole app, so
+              // it is never squeezed under the header or clipped by the feed.
+              <div
+                style={{
+                  position: 'fixed',
+                  inset: 0,
+                  zIndex: 1000,
+                  background: 'rgba(0,0,0,.62)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  padding: 'max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom))',
+                }}
+              >
+                {panel}
+              </div>,
+              document.body,
+            )
+          : panel)}
     </div>
   );
 }
+
 
 // ——————————————————————— per-network quote table ———————————————————————
 
@@ -437,7 +530,7 @@ function NetTableHeader({
       <span style={capsLabel()}>NETWORK</span>
       {(['buy', 'sell'] as const).map((k) =>
         sortable ? (
-          <button key={k} onClick={() => onSort(k)} style={sortBtn(sortKey === k)}>
+          <button key={k} className="tap" onClick={() => onSort(k)} style={sortBtn(sortKey === k)}>
             {k.toUpperCase()} {sortKey === k ? arrow : ''}
           </button>
         ) : (
@@ -471,23 +564,49 @@ function NetTableRow({
   const priceColor = q.status === 'live' ? C.text : C.label;
   // Dim the (previous) price while this row is being re-fetched.
   const priceOpacity = refreshing && q.status !== 'loading' ? 0.5 : 1;
+  const failed = q.status === 'error';
+  const reason = failed ? q.err || 'Quote failed (no reason given)' : undefined;
+  // A phone has no ROUTER / STATUS columns and no hover, so a tap on the row
+  // opens them (and the failure reason) as a detail line underneath.
+  const [open, setOpen] = useState(false);
+  const statusEl = (
+    <span style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 'none' }}>
+      <StatusDot color={refreshing ? C.secondary : dot} blink={q.status === 'loading' || refreshing} />
+      <span style={{ ...mono(9.5, 500), letterSpacing: '.06em', color: refreshing ? C.secondary : dot }}>
+        {refreshing && q.status !== 'loading' ? 'SYNC' : label}
+      </span>
+    </span>
+  );
   return (
-    <HoverTip text={q.status === 'error' ? q.err || 'Quote failed (no reason given)' : undefined}>
+    <HoverTip text={phone ? undefined : reason}>
     <div
       className="hoverrow"
+      role={phone ? 'button' : undefined}
+      tabIndex={phone ? 0 : undefined}
+      aria-expanded={phone ? open : undefined}
+      onClick={phone ? () => setOpen((o) => !o) : undefined}
+      onKeyDown={
+        phone
+          ? (e) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return;
+              e.preventDefault();
+              setOpen((o) => !o);
+            }
+          : undefined
+      }
       style={{
-        cursor: q.status === 'error' ? 'help' : undefined,
+        cursor: phone ? 'pointer' : failed ? 'help' : undefined,
         ...netGrid(phone, narrow),
         alignItems: 'center',
-        padding: `9px ${hpad}px`,
-        borderBottom: `1px solid ${C.dividerFaint}`,
+        padding: `${phone ? 12 : 9}px ${hpad}px`,
+        borderBottom: `1px solid ${phone && open ? 'transparent' : C.dividerFaint}`,
       }}
     >
       <span style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-        <NetLogo id={q.netId} />
+        <NetLogo id={q.netId} size={phone ? 22 : 16} />
         <span
           style={{
-            fontSize: 12.5,
+            fontSize: phone ? 14 : 12.5,
             color: C.chipText,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
@@ -496,6 +615,7 @@ function NetTableRow({
         >
           {NET(q.netId).name}
         </span>
+        {phone && failed && <StatusDot color={C.red} size={7} />}
       </span>
       <span className="tnum" style={{ fontSize: 13, color: priceColor, opacity: priceOpacity }}>
         {fmtPrice(q.buy, pair.dp)}
@@ -516,15 +636,41 @@ function NetTableRow({
           {q.router}
         </span>
       )}
-      {!phone && (
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <StatusDot color={refreshing ? C.secondary : dot} blink={q.status === 'loading' || refreshing} />
-          <span style={{ ...mono(9.5, 500), letterSpacing: '.06em', color: refreshing ? C.secondary : dot }}>
-            {refreshing && q.status !== 'loading' ? 'SYNC' : label}
-          </span>
-        </span>
-      )}
+      {!phone && statusEl}
     </div>
+    {phone && open && (
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+          padding: `0 ${hpad}px 12px ${hpad + 25}px`,
+          borderBottom: `1px solid ${C.dividerFaint}`,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          {statusEl}
+          <span style={{ ...capsLabel(9), flex: 'none' }}>ROUTER</span>
+          <span
+            style={{
+              fontSize: 12,
+              color: C.secondary,
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {q.router}
+          </span>
+        </div>
+        {reason && (
+          <span style={{ ...mono(10.5, 400), lineHeight: 1.45, color: C.red, overflowWrap: 'anywhere' }}>
+            {reason}
+          </span>
+        )}
+      </div>
+    )}
     </HoverTip>
   );
 }
@@ -558,6 +704,7 @@ function PairSettingsDrawer({
         /* reset lives in its own row so it never overlaps the Networks label */
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
           <button
+            className="tap"
             onClick={onReset}
             style={{
               background: 'transparent',
@@ -585,10 +732,11 @@ function PairSettingsDrawer({
       >
         <div style={{ width: stacked ? '100%' : 220, flex: 'none', boxSizing: 'border-box' }}>
           <span style={{ fontSize: 11, color: C.secondary, display: 'block', marginBottom: 8 }}>
-            Amount (trade size — priced at this volume)
+            Amount
           </span>
           <UnitInput
             prefix={pair.unit}
+            label="Trade size"
             value={String(notional)}
             onChange={(raw) => {
               const v = parseFloat(raw.replace(/[^0-9.]/g, ''));
@@ -632,16 +780,19 @@ function ScrollMode({
 }) {
   const s = useApp();
 
-  // The 215px floor on PAIR fits the longest name plus its route tag.
+  // The 215px floor on PAIR fits the longest name plus its route tag. Below
+  // desktop width there is no room for the action column next to two prices,
+  // so the pair's controls move into a strip that opens with the row; on a
+  // phone the price columns are fixed so the pair name keeps what is left.
   const cols = phone
-    ? '12px minmax(0,1.5fr) minmax(88px,1fr) minmax(88px,1fr)'
+    ? '10px minmax(0,1fr) 86px 86px'
     : narrow
-      ? '12px minmax(200px,1.5fr) minmax(96px,1fr) minmax(96px,1fr) auto'
+      ? '12px minmax(0,1.5fr) minmax(96px,1fr) minmax(96px,1fr)'
       : '12px minmax(215px,1.5fr) minmax(72px,.9fr) minmax(96px,1fr) minmax(96px,1fr) minmax(228px,auto)';
-  const row: React.CSSProperties = { display: 'grid', gridTemplateColumns: cols, gap: 14 };
+  const row: React.CSSProperties = { display: 'grid', gridTemplateColumns: cols, gap: phone ? 10 : 14 };
 
   return (
-    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingBottom: narrow ? MENU_CLEARANCE : 0 }}>
       <div
         style={{
           ...row,
@@ -658,18 +809,91 @@ function ScrollMode({
         {!narrow && <span style={capsLabel()}>NOTIONAL</span>}
         <span style={capsLabel()}>BEST BUY</span>
         <span style={capsLabel()}>BEST SELL</span>
-        {!phone && <span />}
+        {!narrow && <span />}
       </div>
 
       {vms.map((v) => {
-        const expanded = !v.disabled && !!s.expandedPairs[v.pair.id];
+        // A disabled pair has no table to open, but on small screens the row
+        // still opens: that is where its enable toggle lives.
+        const canExpand = narrow || !v.disabled;
+        const expanded = canExpand && !!s.expandedPairs[v.pair.id];
         const settingsOpen = s.scrollSettingsFor === v.pair.id;
         const nameColor = v.disabled ? C.label : C.text;
+        const actions = (
+          <>
+            <span
+              className="tap"
+              role="button"
+              tabIndex={0}
+              onClick={(e) => {
+                e.stopPropagation();
+                s.togglePair(v.pair.id);
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                e.stopPropagation();
+                s.togglePair(v.pair.id);
+              }}
+              style={{
+                ...mono(11, 500),
+                color: C.secondary,
+                textDecoration: 'underline',
+                textDecorationStyle: 'dashed',
+                textUnderlineOffset: 3,
+                cursor: 'pointer',
+              }}
+            >
+              {v.disabled ? 'disabled' : 'enabled'}
+            </span>
+            <button
+              aria-expanded={settingsOpen}
+              onClick={(e) => {
+                e.stopPropagation();
+                s.toggleScrollSettings(v.pair.id);
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: narrow ? '8px 11px' : '6px 11px',
+                background: settingsOpen ? C.greenBg14 : 'rgba(255,255,255,.04)',
+                border: `1px solid ${settingsOpen ? C.greenBorder45 : C.borderMid}`,
+                color: settingsOpen ? C.green : '#bcbcbc',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+                ...mono(11, 500),
+              }}
+            >
+              ⚙ Pair settings
+            </button>
+            <button
+              title="Open in One pair"
+              aria-label="Open in One pair"
+              onClick={(e) => {
+                e.stopPropagation();
+                s.selectPair(v.pair.id);
+              }}
+              style={{ ...collapseBtn, flex: 'none', ...(narrow ? { width: 32, height: 32 } : {}) }}
+            >
+              ⤢
+            </button>
+          </>
+        );
         return (
           <div key={v.pair.id}>
             <div
               className="hoverrow"
-              onClick={() => !v.disabled && s.togglePairExpanded(v.pair.id)}
+              role="button"
+              tabIndex={canExpand ? 0 : undefined}
+              aria-expanded={canExpand ? expanded : undefined}
+              onClick={() => canExpand && s.togglePairExpanded(v.pair.id)}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget || !canExpand) return;
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                s.togglePairExpanded(v.pair.id);
+              }}
               style={{
                 ...row,
                 alignItems: 'center',
@@ -677,43 +901,51 @@ function ScrollMode({
                 background: C.header,
                 borderBottom: `1px solid ${C.border}`,
                 borderLeft: `3px solid ${v.pair.id === s.sel ? C.green : 'transparent'}`,
-                cursor: v.disabled ? 'default' : 'pointer',
+                cursor: canExpand ? 'pointer' : 'default',
               }}
             >
-              <span style={{ ...mono(9, 500), color: expanded ? C.green : C.label }}>
-                {v.disabled ? '·' : expanded ? '▾' : '▸'}
+              <span style={{ ...mono(14, 500), lineHeight: 1, color: expanded ? C.green : C.secondary }}>
+                {!canExpand ? '·' : expanded ? '▾' : '▸'}
               </span>
 
               <span style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-                <StatusDot
-                  square
-                  size={6}
-                  color={v.disabled ? C.label : v.hasError ? C.red : C.green}
-                />
+                {/* On a phone the route tag drops under the name, which would
+                    otherwise be squeezed down to its first letter. */}
                 <span
                   style={{
-                    ...sans(16, 600),
-                    color: nameColor,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
+                    display: 'flex',
+                    minWidth: 0,
+                    ...(phone
+                      ? { flexDirection: 'column', alignItems: 'flex-start', gap: 4 }
+                      : { alignItems: 'center', gap: 9 }),
                   }}
                 >
-                  {v.name}
-                </span>
-                {v.best && (
                   <span
                     style={{
-                      ...mono(8.5, 500),
-                      color: C.secondary,
-                      background: 'rgba(255,255,255,.05)',
-                      padding: '2px 5px',
-                      flex: 'none',
+                      ...sans(phone ? 14 : 16, 600),
+                      color: nameColor,
+                      maxWidth: '100%',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
                     }}
                   >
-                    {opportunityTag(v.best)}
+                    {v.name}
                   </span>
-                )}
+                  {v.best && (
+                    <span
+                      style={{
+                        ...mono(8.5, 500),
+                        color: C.secondary,
+                        background: 'rgba(255,255,255,.05)',
+                        padding: '2px 5px',
+                        flex: 'none',
+                      }}
+                    >
+                      {opportunityTag(v.best)}
+                    </span>
+                  )}
+                </span>
               </span>
 
               {!narrow && (
@@ -730,10 +962,10 @@ function ScrollMode({
                     key={side}
                     style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}
                   >
-                    {net && <NetLogo id={net} size={15} />}
+                    {net && <NetLogo id={net} size={phone ? 14 : 15} />}
                     <span
                       className="tnum"
-                      style={{ fontSize: 14, color: v.best ? C.text : C.label }}
+                      style={{ fontSize: phone ? 13 : 14, color: v.best ? C.text : C.label }}
                     >
                       {fmtPrice(price ?? null, v.pair.dp)}
                     </span>
@@ -741,7 +973,7 @@ function ScrollMode({
                 );
               })}
 
-              {!phone && (
+              {!narrow && (
                 <span
                   style={{
                     display: 'flex',
@@ -750,63 +982,32 @@ function ScrollMode({
                     gap: 14,
                   }}
                 >
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      s.togglePair(v.pair.id);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'Enter' && e.key !== ' ') return;
-                      e.preventDefault();
-                      e.stopPropagation();
-                      s.togglePair(v.pair.id);
-                    }}
-                    style={{
-                      ...mono(11, 500),
-                      color: C.secondary,
-                      textDecoration: 'underline',
-                      textDecorationStyle: 'dashed',
-                      textUnderlineOffset: 3,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {v.disabled ? 'disabled' : 'enabled'}
-                  </span>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      s.toggleScrollSettings(v.pair.id);
-                    }}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '6px 11px',
-                      background: settingsOpen ? C.greenBg14 : 'rgba(255,255,255,.04)',
-                      border: `1px solid ${settingsOpen ? C.greenBorder45 : C.borderMid}`,
-                      color: settingsOpen ? C.green : '#bcbcbc',
-                      cursor: 'pointer',
-                      whiteSpace: 'nowrap',
-                      ...mono(11, 500),
-                    }}
-                  >
-                    ⚙ Pair settings
-                  </button>
-                  <button
-                    title="Open in One pair"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      s.selectPair(v.pair.id);
-                    }}
-                    style={{ ...collapseBtn, flex: 'none' }}
-                  >
-                    ⤢
-                  </button>
+                  {actions}
                 </span>
               )}
             </div>
+
+            {narrow && expanded && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                  rowGap: 8,
+                  padding: `9px ${hpad}px`,
+                  background: C.drawer,
+                  borderBottom: `1px solid ${C.borderFaint}`,
+                }}
+              >
+                <span className="tnum" title="Trade size" style={{ fontSize: 12, color: C.secondary }}>
+                  {fmtNotional(v.notional, v.pair.unit)}
+                </span>
+                <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 14 }}>
+                  {actions}
+                </span>
+              </div>
+            )}
 
             {settingsOpen && (
               <PairSettingsDrawer
@@ -818,7 +1019,7 @@ function ScrollMode({
               />
             )}
 
-            {expanded && (
+            {expanded && !v.disabled && (
               <>
                 <NetTableHeader
                   phone={phone}
@@ -857,10 +1058,13 @@ function ParallelPane({
   spanTwo,
   lastCol,
   lastRow,
+  onRemove,
 }: {
   vm: PairVM;
   index: number;
   vms: PairVM[];
+  /** Absent at the two-pane minimum, where there is nothing to remove. */
+  onRemove?: () => void;
   /** The odd third pane runs the full width beneath the top row. */
   spanTwo: boolean;
   /** Edge panes drop their border so it can't double up with the shell's. */
@@ -923,19 +1127,26 @@ function ParallelPane({
           <SyncClock vm={vm} />
         </span>
         <button
+          className="tap"
           title="Pair settings"
+          aria-label="Pair settings"
+          aria-expanded={settingsOpen}
           onClick={() => setSettingsOpen((o) => !o)}
           style={iconBtn(settingsOpen)}
         >
           ⚙
         </button>
-        <button
-          title="Remove pane"
-          onClick={() => s.setPaneCount(Math.max(2, s.paneCount - 1) as PaneCount)}
-          style={iconBtn(false)}
-        >
-          ✕
-        </button>
+        {onRemove && (
+          <button
+            className="tap"
+            title="Remove pane"
+            aria-label="Remove pane"
+            onClick={onRemove}
+            style={iconBtn(false)}
+          >
+            ✕
+          </button>
+        )}
       </div>
 
       {settingsOpen && (
@@ -946,7 +1157,7 @@ function ParallelPane({
         <div style={{ ...grid, padding: '8px 13px 4px' }}>
           <span style={capsLabel(9)}>NETWORK</span>
           {(['buy', 'sell'] as const).map((k) => (
-            <button key={k} onClick={() => s.toggleSort(k)} style={sortBtn(s.sortKey === k, 9)}>
+            <button key={k} className="tap" onClick={() => s.toggleSort(k)} style={sortBtn(s.sortKey === k, 9)}>
               {k.toUpperCase()} {s.sortKey === k ? arrow : ''}
             </button>
           ))}
@@ -1022,8 +1233,27 @@ function ParallelMode({
       ? { gridTemplateColumns: '1fr 1fr', gridAutoRows: 'minmax(0, 1fr)' }
       : { gridTemplateColumns: '1fr 1fr', gridTemplateRows: 'minmax(0, 1fr) minmax(0, 1fr)' };
 
+  // ✕ closes the pane it sits on (not whichever happens to be last): the
+  // closed pair moves behind the visible ones, so raising the count again
+  // brings it back.
+  const removePane = (i: number) => {
+    const st = useApp.getState();
+    const shown = paneVms.map((v) => v.pair.id);
+    const order = [...shown.filter((_, j) => j !== i), shown[i], ...st.panePairs.slice(paneCount)];
+    st.set({ panePairs: order.slice(0, 4), paneCount: (paneCount - 1) as PaneCount });
+  };
+
   return (
-    <div style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'grid', ...layout }}>
+    <div
+      style={{
+        flex: 1,
+        minHeight: 0,
+        overflow: 'auto',
+        display: 'grid',
+        paddingBottom: narrow ? MENU_CLEARANCE : 0,
+        ...layout,
+      }}
+    >
       {paneVms.map((vm, i) => {
         const spanTwo = !narrow && paneCount === 3 && i === 2;
         // One column when narrow, otherwise two — and the spanning third pane
@@ -1039,6 +1269,7 @@ function ParallelMode({
             spanTwo={spanTwo}
             lastCol={lastCol}
             lastRow={lastRow}
+            onRemove={paneCount > 2 ? () => removePane(i) : undefined}
           />
         );
       })}
@@ -1136,6 +1367,26 @@ export function QuotesView() {
     });
   }, [vms, byId, s.panePairs, paneCount]);
 
+  // The view-mode menu starts open (a desktop palette). On a small screen it
+  // would cover the table on every visit, so it starts closed there.
+  useEffect(() => {
+    if (narrow && useApp.getState().viewMenuOpen) useApp.getState().set({ viewMenuOpen: false });
+  }, [narrow]);
+
+  const viewMenu = (
+    <ViewModeMenu
+      open={s.viewMenuOpen}
+      mode={mode}
+      paneCount={paneCount as PaneCount}
+      maxPanes={maxPanes}
+      phone={phone}
+      dismissable={narrow}
+      onToggleOpen={() => s.set({ viewMenuOpen: !useApp.getState().viewMenuOpen })}
+      onMode={s.setQuotesMode}
+      onPaneCount={s.setPaneCount}
+    />
+  );
+
   const staleAgo = s.lastSyncAt > 0 ? Math.max(0, Math.round((Date.now() - s.lastSyncAt) / 1000)) : 0;
   const hpad = narrow ? 12 : 18;
 
@@ -1150,7 +1401,16 @@ export function QuotesView() {
       }}
     >
       {/* ——— quotes column ——— */}
-      <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <div
+        style={{
+          flex: 1,
+          minWidth: 0,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          position: 'relative',
+        }}
+      >
         {/* header bar — All pairs names every pair, so it has none */}
         {mode === 'single' && (
           <div
@@ -1168,10 +1428,11 @@ export function QuotesView() {
             }}
           >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-              <span style={{ ...capsLabel(9), letterSpacing: '.1em' }}>LIVE QUOTES</span>
+              {!phone && <span style={{ ...capsLabel(9), letterSpacing: '.1em' }}>LIVE QUOTES</span>}
               <PairPicker
                 title={current.name}
                 titleStyle={sans(17, 600)}
+                caretSize={phone ? 16 : 11}
                 open={s.pairMenuOpen}
                 onOpenChange={(o) => s.set({ pairMenuOpen: o })}
                 vms={pairMenuVms}
@@ -1199,12 +1460,16 @@ export function QuotesView() {
               </div>
             )}
 
-            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 14 }}>
-              {!phone && <SyncClock vm={current} showLabel />}
+            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 14, flex: 'none' }}>
+              {/* A phone keeps the dot + clock and drops only the state word. */}
+              <SyncClock vm={current} showLabel={!phone} size={phone ? 12 : 10} dotSize={phone ? 7 : 5} />
               <button
+                className="tap"
                 title="Pair settings"
+                aria-label="Pair settings"
+                aria-expanded={s.settingsOpen}
                 onClick={() => s.set({ settingsOpen: !s.settingsOpen })}
-                style={iconBtn(s.settingsOpen)}
+                style={{ ...iconBtn(s.settingsOpen), ...(phone ? { fontSize: 22 } : null) }}
               >
                 ⚙
               </button>
@@ -1218,8 +1483,10 @@ export function QuotesView() {
             style={{
               display: 'flex',
               alignItems: 'center',
+              flexWrap: 'wrap',
               gap: 10,
-              padding: '9px 18px',
+              rowGap: 6,
+              padding: `9px ${hpad}px`,
               background: C.redBg08,
               borderBottom: `1px solid ${C.redBorder25}`,
             }}
@@ -1228,13 +1495,14 @@ export function QuotesView() {
               style={{
                 width: 6,
                 height: 6,
+                flex: 'none',
                 borderRadius: '50%',
                 background: C.red,
                 animation: 'blink 1.2s infinite',
               }}
             />
             <span style={{ ...mono(10, 600), color: C.red, letterSpacing: '.05em' }}>SNAPSHOT STALE</span>
-            <span style={{ ...sans(11), color: C.secondary }}>
+            <span style={{ ...sans(11), color: C.secondary, flex: '1 1 180px', minWidth: 0 }}>
               Shared quote engine last updated {staleAgo}s ago — prices may have drifted.
             </span>
             <button onClick={refreshNow} style={bannerBtn}>
@@ -1247,8 +1515,10 @@ export function QuotesView() {
             style={{
               display: 'flex',
               alignItems: 'center',
+              flexWrap: 'wrap',
               gap: 10,
-              padding: '9px 18px',
+              rowGap: 6,
+              padding: `9px ${hpad}px`,
               background: C.redBg10,
               borderBottom: `1px solid ${C.redBorder30}`,
             }}
@@ -1257,6 +1527,7 @@ export function QuotesView() {
               style={{
                 width: 14,
                 height: 14,
+                flex: 'none',
                 display: 'grid',
                 placeItems: 'center',
                 ...mono(9, 600),
@@ -1267,7 +1538,7 @@ export function QuotesView() {
               !
             </span>
             <span style={{ ...mono(10, 600), color: C.red, letterSpacing: '.05em' }}>SNAPSHOT ERROR</span>
-            <span style={{ ...sans(11), color: C.secondary }}>
+            <span style={{ ...sans(11), color: C.secondary, flex: '1 1 180px', minWidth: 0 }}>
               Could not reach quote endpoints — showing last known data.
             </span>
             <button onClick={refreshNow} style={bannerBtn}>
@@ -1298,7 +1569,14 @@ export function QuotesView() {
               sortDir={s.sortDir}
               onSort={s.toggleSort}
             />
-            <div style={{ flex: 1, overflowY: 'auto' }}>
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflowY: 'auto',
+                paddingBottom: narrow ? MENU_CLEARANCE : 0,
+              }}
+            >
               {current.disabled ? (
                 <div style={{ padding: '18px', color: C.secondary, ...sans(12) }}>Pair is disabled.</div>
               ) : (
@@ -1327,6 +1605,10 @@ export function QuotesView() {
             narrow={narrow}
           />
         )}
+
+        {/* Small screens dock the feed underneath, so the menu floats over
+            the quotes column instead of over the feed and its toggle. */}
+        {narrow && viewMenu}
       </div>
 
       {/* ——— opportunities feed (docked right on wide, bottom on narrow) ——— */}
@@ -1357,7 +1639,13 @@ export function QuotesView() {
                 {opps.length} &gt; {s.threshold}%
               </span>
             </div>
-            <button onClick={() => s.setFeedCollapsed(true)} title="Collapse" style={collapseBtn}>
+            <button
+              className="tap"
+              onClick={() => s.setFeedCollapsed(true)}
+              title="Collapse"
+              aria-label="Collapse opportunities"
+              style={collapseBtn}
+            >
               {narrow ? '▾' : '›'}
             </button>
           </div>
@@ -1388,26 +1676,38 @@ export function QuotesView() {
                         marginBottom: 9,
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ width: 7, height: 7, background: C.green, display: 'block' }} />
-                        <span style={sans(13, 600)}>{v.name}</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                        <span style={{ width: 7, height: 7, flex: 'none', background: C.green, display: 'block' }} />
+                        <span
+                          style={{
+                            ...sans(13, 600),
+                            minWidth: 0,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {v.name}
+                        </span>
                         <span
                           style={{
                             ...mono(8.5, 500),
                             color: C.secondary,
                             background: 'rgba(255,255,255,.05)',
                             padding: '2px 5px',
+                            flex: 'none',
                           }}
                         >
                           {opportunityTag(b)}
                         </span>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 'none', marginLeft: 8 }}>
                         <span className="tnum" style={{ fontSize: 13, fontWeight: 600, color: C.green }}>
                           {fmtSpread(b.spreadPct)}
                         </span>
                         <button
-                          className="gearbtn"
+                          className="gearbtn tap"
+                          aria-label="Pair settings"
                           title="Pair settings"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1430,7 +1730,9 @@ export function QuotesView() {
                       style={{
                         display: 'flex',
                         alignItems: 'center',
+                        flexWrap: 'wrap',
                         gap: 9,
+                        rowGap: 5,
                         fontSize: 11,
                         color: C.secondary,
                       }}
@@ -1455,6 +1757,12 @@ export function QuotesView() {
                 );
               })}
             </div>
+          ) : narrow ? (
+            // Docked under the table, an empty feed gets one line, not a panel.
+            <div style={{ padding: '12px 16px 14px', ...sans(11), lineHeight: 1.5, color: C.label }}>
+              All monitored pairs are below the {s.threshold}% min spread. Lower it in Settings to see
+              more.
+            </div>
           ) : (
             <div
               style={{
@@ -1478,32 +1786,33 @@ export function QuotesView() {
           )}
         </div>
       ) : narrow ? (
-        // Collapsed on narrow: a full-width bottom bar; toggle stays on the right.
-        <div
+        // Collapsed on narrow: a full-width bottom bar. The whole bar expands
+        // the feed — the small toggle alone is a poor target for a thumb.
+        <button
+          onClick={() => s.setFeedCollapsed(false)}
+          title="Expand"
+          aria-label={`Expand opportunities (${opps.length})`}
           style={{
             width: '100%',
             boxSizing: 'border-box',
             flex: 'none',
+            border: 'none',
             borderTop: `1px solid ${C.border}`,
             background: C.panel,
             display: 'flex',
             alignItems: 'center',
             gap: 10,
             padding: '10px 16px',
+            cursor: 'pointer',
+            textAlign: 'left',
           }}
         >
           <span style={{ ...mono(10, 600), color: C.label, letterSpacing: '.1em' }}>
             <span style={{ color: opps.length > 0 ? C.green : C.label }}>{opps.length}</span>{' '}
             OPPORTUNITIES
           </span>
-          <button
-            onClick={() => s.setFeedCollapsed(false)}
-            title="Expand"
-            style={{ ...collapseBtn, marginLeft: 'auto' }}
-          >
-            ▴
-          </button>
-        </div>
+          <span style={{ ...collapseBtn, marginLeft: 'auto' }}>▴</span>
+        </button>
       ) : (
         // Collapsed on wide: a slim vertical rail.
         <div
@@ -1519,7 +1828,12 @@ export function QuotesView() {
             gap: 14,
           }}
         >
-          <button onClick={() => s.setFeedCollapsed(false)} title="Expand" style={collapseBtn}>
+          <button
+            onClick={() => s.setFeedCollapsed(false)}
+            title="Expand"
+            aria-label="Expand opportunities"
+            style={collapseBtn}
+          >
             ‹
           </button>
           <span
@@ -1533,19 +1847,14 @@ export function QuotesView() {
 
       {s.customPairOpen && <CustomPairDialog />}
 
-      <ViewModeMenu
-        open={s.viewMenuOpen}
-        mode={mode}
-        paneCount={paneCount as PaneCount}
-        maxPanes={maxPanes}
-        phone={phone}
-        onToggleOpen={() => s.set({ viewMenuOpen: !s.viewMenuOpen })}
-        onMode={s.setQuotesMode}
-        onPaneCount={s.setPaneCount}
-      />
+      {!narrow && viewMenu}
     </div>
   );
 }
+
+/** Room left under a scroller on small screens so its last rows can be
+ *  scrolled out from beneath the floating view-mode button. */
+const MENU_CLEARANCE = 64;
 
 const bannerBtn: React.CSSProperties = {
   marginLeft: 'auto',
@@ -1588,7 +1897,7 @@ const iconBtn = (active: boolean): React.CSSProperties => ({
   padding: '0 3px',
   ...mono(15, 500),
   lineHeight: 1,
-  color: active ? C.green : C.label,
+  color: active ? C.text : C.label,
 });
 
 import type React from 'react';

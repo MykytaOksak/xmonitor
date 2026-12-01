@@ -17,6 +17,7 @@ import {
 } from '../portfolio/monitor';
 import { useApp } from '../state/store';
 import { C, capsLabel, chip, mono, sans } from '../theme';
+import { useIsNarrow } from '../useResponsive';
 import { NetLogo, SegBtn, UnitInput } from './ui';
 
 const usd = (n: number) =>
@@ -36,6 +37,7 @@ export function PortfolioView() {
   const [input, setInput] = useState('');
   const [now, setNow] = useState(Date.now());
 
+  const pad = useIsNarrow() ? 12 : 18;
   const loading = m.status === 'scanning';
   const refreshing = m.status === 'refreshing';
   const { minUsd } = m.settings;
@@ -75,11 +77,11 @@ export function PortfolioView() {
 
   return (
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-      <div style={{ padding: '14px 18px', borderBottom: `1px solid ${C.border}`, background: C.header }}>
+      <div style={{ padding: `14px ${pad}px`, borderBottom: `1px solid ${C.border}`, background: C.header }}>
         <span style={sans(16, 600)}>Portfolio</span>
       </div>
 
-      <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 860 }}>
+      <div style={{ padding: pad, display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 860 }}>
         {/* add wallet */}
         <div>
           <span style={{ ...capsLabel(9), letterSpacing: '.1em', display: 'block', marginBottom: 8 }}>
@@ -88,13 +90,18 @@ export function PortfolioView() {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <input
               type="text"
-              placeholder="Add an EVM / Movement address, or a Monad v4 position id"
+              placeholder="Address or Monad v4 position id"
+              aria-label="Add an EVM / Movement address, or a Monad v4 position id"
               value={input}
               spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              autoComplete="off"
+              enterKeyHint="done"
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && add()}
               style={{
-                flex: '1 1 320px',
+                flex: '1 1 240px',
                 minWidth: 0,
                 background: C.header,
                 border: `1px solid ${C.borderInput}`,
@@ -137,10 +144,10 @@ export function PortfolioView() {
                     gap: 10,
                     background: C.header,
                     border: `1px solid ${C.borderFaint}`,
-                    padding: '7px 11px',
+                    padding: '9px 11px',
                   }}
                 >
-                  <span className="tnum" style={{ ...mono(11, 500), color: C.chipText }}>{labelFor(w)}</span>
+                  <span className="tnum" title={w} style={{ ...mono(11, 500), color: C.chipText }}>{labelFor(w)}</span>
                   <span style={{ ...mono(9, 500), color: C.label }}>
                     {loading && stat.count === 0 ? 'scanning…' : `${stat.count} position${stat.count === 1 ? '' : 's'}`}
                   </span>
@@ -148,7 +155,9 @@ export function PortfolioView() {
                     <span className="tnum" style={{ ...mono(10, 500), color: C.secondary }}>{usd(stat.usd)}</span>
                   )}
                   <button
+                    className="tap"
                     onClick={() => removeWallet(w)}
+                    aria-label={`Remove wallet ${labelFor(w)}`}
                     title="Remove wallet"
                     style={{
                       marginLeft: 'auto',
@@ -213,7 +222,7 @@ export function PortfolioView() {
                 background: 'transparent',
                 border: `1px solid ${C.borderInput}`,
                 color: C.secondary,
-                padding: '4px 9px',
+                padding: '7px 10px',
                 cursor: refreshing ? 'default' : 'pointer',
               }}
             >
@@ -229,7 +238,7 @@ export function PortfolioView() {
                 background: m.alertsOn ? C.greenBg12 : 'transparent',
                 border: `1px solid ${m.alertsOn ? C.greenBorder45 : C.borderInput}`,
                 color: m.alertsOn ? C.green : C.secondary,
-                padding: '4px 10px',
+                padding: '7px 10px',
                 cursor: 'pointer',
               }}
             >
@@ -252,6 +261,7 @@ export function PortfolioView() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span style={{ ...capsLabel(9), letterSpacing: '.1em' }}>RANGE ALERTS</span>
               <button
+                className="tap"
                 onClick={clearEvents}
                 style={{ ...mono(9, 500), background: 'transparent', border: 'none', color: C.label, cursor: 'pointer', padding: 0 }}
               >
@@ -337,6 +347,7 @@ function ScanSettingsPanel({ settings }: { settings: ScanSettings }) {
   return (
     <div style={{ background: C.header, border: `1px solid ${C.borderFaint}` }}>
       <button
+        aria-expanded={open}
         onClick={() => setOpen(!open)}
         style={{
           width: '100%',
@@ -345,12 +356,14 @@ function ScanSettingsPanel({ settings }: { settings: ScanSettings }) {
           gap: 10,
           background: 'transparent',
           border: 'none',
-          padding: '8px 11px',
+          padding: '11px',
           cursor: 'pointer',
           textAlign: 'left',
+          flexWrap: 'wrap',
+          rowGap: 4,
         }}
       >
-        <span style={{ ...capsLabel(9), letterSpacing: '.1em' }}>{open ? '▾' : '▸'} SCAN SETTINGS</span>
+        <span style={{ ...capsLabel(9), letterSpacing: '.1em', flex: 'none' }}>{open ? '▾' : '▸'} SCAN SETTINGS</span>
         {!open && <span style={{ ...mono(9, 500), color: C.label }}>{summary}</span>}
       </button>
 
@@ -365,6 +378,8 @@ function ScanSettingsPanel({ settings }: { settings: ScanSettings }) {
                 return (
                   <button
                     key={c.id}
+                    className="chipbtn"
+                    aria-pressed={on}
                     onClick={() => toggleChain(c.id)}
                     style={{
                       display: 'flex',
@@ -394,7 +409,7 @@ function ScanSettingsPanel({ settings }: { settings: ScanSettings }) {
                 <SegBtn active={!settings.staked} label="SKIP" size={10} onClick={() => setScanSettings({ staked: false })} />
               </div>
             </div>
-            <div style={{ width: 230 }}>
+            <div style={{ width: 230, maxWidth: '100%' }}>
               <span style={fieldLabel}>Auto-refresh every</span>
               <div style={{ display: 'flex', gap: 6 }}>
                 {REFRESH_CHOICES.map((n) => (
@@ -410,7 +425,7 @@ function ScanSettingsPanel({ settings }: { settings: ScanSettings }) {
             </div>
             <div style={{ width: 130 }}>
               <span style={fieldLabel}>Hide positions under</span>
-              <UnitInput prefix="$" value={minDraft} onChange={setMin} fontSize={12} />
+              <UnitInput prefix="$" label="Hide positions under" value={minDraft} onChange={setMin} fontSize={12} />
             </div>
           </div>
           <span style={{ ...mono(9, 400), color: C.label }}>
@@ -430,7 +445,9 @@ function EventRow({ e }: { e: RangeEvent }) {
       style={{
         display: 'flex',
         alignItems: 'center',
+        flexWrap: 'wrap',
         gap: 8,
+        rowGap: 3,
         background: C.panel,
         border: `1px solid ${e.inRange ? C.greenBorder40 : C.redBorder40}`,
         padding: '6px 10px',
@@ -439,7 +456,7 @@ function EventRow({ e }: { e: RangeEvent }) {
       <span style={{ ...mono(9, 700), letterSpacing: '.06em', color: e.inRange ? C.green : C.red }}>
         {e.inRange ? 'IN RANGE' : 'OUT OF RANGE'}
       </span>
-      <span style={{ ...mono(10, 500), color: C.chipText }}>{e.label}</span>
+      <span style={{ ...mono(10, 500), color: C.chipText, minWidth: 0, overflowWrap: 'anywhere' }}>{e.label}</span>
       <span style={{ ...mono(9, 400), color: C.label, marginLeft: 'auto' }}>{when}</span>
     </div>
   );

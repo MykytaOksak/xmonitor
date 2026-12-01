@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NET } from '../config/networks';
 import { allPairs, pairById, pairName } from '../config/pairs';
 import { anyAlertEnabled, arbOf, computeBest } from '../engine/arb';
@@ -14,6 +14,13 @@ export function AlertsView() {
   const s = useApp();
   const narrow = useIsNarrow();
   const pair = pairById(s.alertSel);
+  // Small screens list the pairs as one scrolling strip; keep the selected
+  // pair in view when the tab opens on one that is off-screen.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!narrow) return;
+    strip.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }, [narrow, s.alertSel]);
   const alert: PairAlert =
     s.drafts[s.alertSel] ?? s.savedAlerts[s.alertSel] ?? defaultAlert(s.alertSel, s.snapshots);
 
@@ -31,7 +38,11 @@ export function AlertsView() {
     <div style={{ background: C.panel, border: `1px solid ${C.border}`, padding: 15 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
         <span style={{ ...mono(10, 600), letterSpacing: '.08em', color: C.chipText }}>ARBITRAGE ALERT</span>
-        <Switch on={arb.enabled} onClick={() => s.updateArbDraft(s.alertSel, { enabled: !arb.enabled })} />
+        <Switch
+          label="ARBITRAGE ALERT"
+          on={arb.enabled}
+          onClick={() => s.updateArbDraft(s.alertSel, { enabled: !arb.enabled })}
+        />
       </div>
       <div style={{ opacity: arb.enabled ? 1 : 0.4, display: 'flex', flexDirection: 'column', gap: 13 }}>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
@@ -40,6 +51,7 @@ export function AlertsView() {
             <UnitInput
               value={arb.minSpread}
               unit="%"
+              label="Min spread"
               onChange={(v) => s.updateArbDraft(s.alertSel, { minSpread: v.replace(/[^0-9.-]/g, '') })}
             />
           </div>
@@ -48,6 +60,8 @@ export function AlertsView() {
             <UnitInput
               value={arb.cooldown}
               unit="min"
+              numeric
+              label="Arbitrage alert cooldown"
               onChange={(v) => s.updateArbDraft(s.alertSel, { cooldown: v.replace(/[^0-9]/g, '') })}
             />
           </div>
@@ -88,7 +102,11 @@ export function AlertsView() {
           }}
         >
           <span style={{ ...mono(10, 600), letterSpacing: '.08em', color: C.chipText }}>{title}</span>
-          <Switch on={cfg.enabled} onClick={() => s.updateDraft(s.alertSel, side, { enabled: !cfg.enabled })} />
+          <Switch
+            label={title}
+            on={cfg.enabled}
+            onClick={() => s.updateDraft(s.alertSel, side, { enabled: !cfg.enabled })}
+          />
         </div>
 
         <div style={{ opacity: cfg.enabled ? 1 : 0.4, display: 'flex', flexDirection: 'column', gap: 13 }}>
@@ -109,10 +127,12 @@ export function AlertsView() {
           </div>
 
           <div style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
               <span style={fieldLabel}>Target price</span>
               <input
                 type="text"
+                inputMode="decimal"
+                aria-label={`${title} target price`}
                 value={cfg.price}
                 onChange={(e) => s.updateDraft(s.alertSel, side, { price: e.target.value })}
                 style={{
@@ -138,6 +158,8 @@ export function AlertsView() {
               >
                 <input
                   type="text"
+                  inputMode="numeric"
+                  aria-label={`${title} cooldown`}
                   value={cfg.cooldown}
                   onChange={(e) =>
                     s.updateDraft(s.alertSel, side, { cooldown: e.target.value.replace(/[^0-9]/g, '') })
@@ -200,7 +222,8 @@ export function AlertsView() {
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: narrow ? 'column' : 'row' }}>
-      {/* pair list */}
+      {/* pair list — a sidebar on wide screens, one scrolling strip of chips
+          on small ones (a stacked list there took a third of the screen) */}
       <div
         style={{
           flex: 'none',
@@ -208,14 +231,24 @@ export function AlertsView() {
           display: 'flex',
           flexDirection: 'column',
           ...(narrow
-            ? { width: '100%', maxHeight: '30vh', borderBottom: `1px solid ${C.border}` }
+            ? { width: '100%', borderBottom: `1px solid ${C.border}` }
             : { width: 240, borderRight: `1px solid ${C.border}` }),
         }}
       >
-        <div style={{ padding: '12px 16px', borderBottom: `1px solid ${C.borderFaint}` }}>
-          <span style={sans(12, 600)}>Alerts</span>
-        </div>
-        <div style={{ flex: 1, overflowY: 'auto' }}>
+        {!narrow && (
+          <div style={{ padding: '12px 16px', borderBottom: `1px solid ${C.borderFaint}` }}>
+            <span style={sans(12, 600)}>Alerts</span>
+          </div>
+        )}
+        <div
+          ref={strip}
+          className={narrow ? 'noscrollbar' : undefined}
+          style={
+            narrow
+              ? { display: 'flex', gap: 6, overflowX: 'auto', padding: '10px 12px' }
+              : { flex: 1, overflowY: 'auto' }
+          }
+        >
           {allPairs().map((p) => {
             const selected = p.id === s.alertSel;
             // SET only when an alert actually has an enabled side, so the badge
@@ -226,23 +259,32 @@ export function AlertsView() {
             return (
               <button
                 key={p.id}
+                aria-current={selected ? 'true' : undefined}
                 onClick={() => s.set({ alertSel: p.id, saveState: 'idle' })}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   gap: 8,
-                  width: '100%',
                   textAlign: 'left',
-                  padding: '12px 14px',
-                  border: 'none',
-                  borderBottom: `1px solid ${C.divider}`,
-                  borderLeft: `3px solid ${selected ? C.green : 'transparent'}`,
-                  background: selected ? C.greenBg06 : 'transparent',
                   cursor: 'pointer',
                   boxSizing: 'border-box',
+                  background: selected ? C.greenBg06 : 'transparent',
+                  ...(narrow
+                    ? {
+                        flex: 'none',
+                        padding: '9px 11px',
+                        border: `1px solid ${selected ? C.greenBorder45 : C.borderMid}`,
+                      }
+                    : {
+                        width: '100%',
+                        padding: '12px 14px',
+                        border: 'none',
+                        borderBottom: `1px solid ${C.divider}`,
+                        borderLeft: `3px solid ${selected ? C.green : 'transparent'}`,
+                      }),
                 }}
               >
-                <span style={{ ...sans(12, 600), color: C.text }}>{pairName(p)}</span>
+                <span style={{ ...sans(12, 600), color: C.text, whiteSpace: 'nowrap' }}>{pairName(p)}</span>
                 <span
                   style={{
                     marginLeft: 'auto',
@@ -259,13 +301,13 @@ export function AlertsView() {
       </div>
 
       {/* editor */}
-      <div style={{ flex: 1, minWidth: 0, overflowY: 'auto' }}>
+      <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflowY: 'auto' }}>
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: 12,
-            padding: '14px 18px',
+            padding: narrow ? '12px' : '14px 18px',
             borderBottom: `1px solid ${C.border}`,
             background: C.header,
           }}
@@ -292,7 +334,7 @@ export function AlertsView() {
           )}
         </div>
 
-        <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ padding: narrow ? '12px 12px 0' : 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', flexDirection: narrow ? 'column' : 'row', gap: 14 }}>
             {sideCard('buy', 'BUY PRICE ALERT')}
             {sideCard('sell', 'SELL PRICE ALERT')}
@@ -302,11 +344,30 @@ export function AlertsView() {
 
           <BotPanel />
 
-          {/* save bar */}
+          {/* save bar — pinned to the bottom of the editor on small screens,
+              where it would otherwise sit below four cards of scrolling */}
           <div
-            style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 14, rowGap: 8, paddingTop: 4 }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 14,
+              rowGap: 8,
+              paddingTop: 4,
+              ...(narrow
+                ? {
+                    position: 'sticky',
+                    bottom: 0,
+                    zIndex: 3,
+                    margin: '0 -12px',
+                    padding: '10px 12px',
+                    background: C.header,
+                    borderTop: `1px solid ${C.border}`,
+                  }
+                : {}),
+            }}
           >
-            <span style={{ ...mono(10, 400), color: C.label }}>
+            <span style={{ ...mono(10, 400), color: C.label, flex: '1 1 160px', minWidth: 0 }}>
               {s.botToken
                 ? 'Saved to your bot server — checked around the clock'
                 : 'Kept in this browser only until a bot is linked'}
@@ -331,7 +392,7 @@ export function AlertsView() {
                 useApp.getState().saveAlerts();
               }}
               style={{
-                padding: '8px 16px',
+                padding: narrow ? '10px 18px' : '8px 16px',
                 cursor: 'pointer',
                 ...mono(11, 600),
                 background: C.greenBg12,
@@ -420,16 +481,20 @@ function BotPanel() {
               e.preventDefault();
               if (key.trim()) void connectBot(key).then(() => setKey(''));
             }}
-            style={{ display: 'flex', gap: 8 }}
+            style={{ display: 'flex', gap: 8, flex: '1 1 200px', minWidth: 0, justifyContent: 'flex-end' }}
           >
             <input
               type="password"
+              aria-label="Bot access key"
               value={key}
               onChange={(e) => setKey(e.target.value)}
               placeholder="Access key"
               autoComplete="off"
               style={{
-                width: 150,
+                flex: '1 1 110px',
+                maxWidth: 220,
+                minWidth: 0,
+                boxSizing: 'border-box',
                 background: C.header,
                 border: `1px solid ${C.borderInput}`,
                 color: C.text,
@@ -458,7 +523,14 @@ function BotPanel() {
                     minute: '2-digit',
                   })}
                 </span>
-                <span style={{ ...mono(10, 400), color: n.delivered ? C.secondary : C.red, minWidth: 0 }}>
+                <span
+                  style={{
+                    ...mono(10, 400),
+                    color: n.delivered ? C.secondary : C.red,
+                    minWidth: 0,
+                    overflowWrap: 'anywhere',
+                  }}
+                >
                   {n.text}
                   {n.delivered ? '' : ' (not delivered)'}
                 </span>
@@ -472,13 +544,18 @@ function BotPanel() {
 }
 
 /** Sharp-corner on/off switch. */
-function Switch({ on, onClick }: { on: boolean; onClick: () => void }) {
+function Switch({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
   return (
     <button
+      className="tap"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
       onClick={onClick}
       style={{
         width: 34,
         height: 18,
+        flex: 'none',
         padding: 2,
         border: 'none',
         cursor: 'pointer',
@@ -494,11 +571,26 @@ function Switch({ on, onClick }: { on: boolean; onClick: () => void }) {
   );
 }
 
-function UnitInput({ value, unit, onChange }: { value: string; unit: string; onChange: (v: string) => void }) {
+function UnitInput({
+  value,
+  unit,
+  onChange,
+  numeric = false,
+  label,
+}: {
+  value: string;
+  unit: string;
+  onChange: (v: string) => void;
+  /** Whole numbers only — raises the digit keypad instead of the decimal one. */
+  numeric?: boolean;
+  label: string;
+}) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', background: C.header, border: `1px solid ${C.borderInput}` }}>
       <input
         type="text"
+        inputMode={numeric ? 'numeric' : 'decimal'}
+        aria-label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         style={{

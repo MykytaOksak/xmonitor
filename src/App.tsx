@@ -31,10 +31,10 @@ export default function App() {
 
   return (
     <div
+      className="appshell"
       style={{
         display: 'flex',
         flexDirection: narrow ? 'column' : 'row',
-        height: '100vh',
         background: C.surface,
         color: C.text,
         overflow: 'hidden',

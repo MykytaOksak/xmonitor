@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { NET, type NetworkId } from '../config/networks';
 import type { PaneCount, QuotesMode } from '../state/store';
@@ -72,8 +72,10 @@ export function SegBtn({
     : { background: 'transparent', border: `1px solid ${C.borderMid}`, color: C.secondary };
   return (
     <button
+      className="segbtn"
+      aria-pressed={active}
       onClick={onClick}
-      style={{ flex: 1, padding: '7px 0', cursor: 'pointer', ...mono(size, 500), ...s, ...style }}
+      style={{ flex: 1, minWidth: 0, padding: '7px 0', cursor: 'pointer', ...mono(size, 500), ...s, ...style }}
     >
       {label}
     </button>
@@ -97,6 +99,8 @@ export function NetChip({
   const st = chip(on);
   return (
     <button
+      className="chipbtn"
+      aria-pressed={on}
       onClick={onToggle}
       style={{
         display: 'flex',
@@ -128,6 +132,8 @@ export function UnitInput({
   suffix,
   width,
   fontSize = 14,
+  inputMode = 'decimal',
+  label,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -135,6 +141,10 @@ export function UnitInput({
   suffix?: string;
   width?: number | string;
   fontSize?: number;
+  /** On-screen keyboard to raise; every use so far is a number. */
+  inputMode?: 'decimal' | 'numeric' | 'text';
+  /** Accessible name when the visible label is a sibling span. */
+  label?: string;
 }) {
   return (
     <div
@@ -150,10 +160,13 @@ export function UnitInput({
       {prefix && <span style={{ padding: '0 10px', color: C.label, fontSize: 12 }}>{prefix}</span>}
       <input
         type="text"
+        inputMode={inputMode}
+        aria-label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         style={{
           flex: 1,
+          width: '100%',
           minWidth: 0,
           background: 'transparent',
           border: 'none',
@@ -234,6 +247,7 @@ export function ViewModeMenu({
   paneCount,
   maxPanes,
   phone,
+  dismissable = false,
   onToggleOpen,
   onMode,
   onPaneCount,
@@ -245,6 +259,9 @@ export function ViewModeMenu({
   maxPanes: number;
   /** Phones drop parallel entirely and tuck the menu into the corner. */
   phone: boolean;
+  /** Small screens: the open menu covers the table, so a tap elsewhere or a
+   *  picked mode closes it. On desktop it stays up as a palette. */
+  dismissable?: boolean;
   onToggleOpen: () => void;
   onMode: (m: QuotesMode) => void;
   onPaneCount: (n: PaneCount) => void;
@@ -254,8 +271,23 @@ export function ViewModeMenu({
   const triggerLabel =
     mode === 'single' ? 'ONE PAIR' : mode === 'scroll' ? 'ALL PAIRS' : `PARALLEL ×${paneCount}`;
 
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open || !dismissable) return;
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onToggleOpen();
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [open, dismissable, onToggleOpen]);
+  const pick = (fn: () => void) => () => {
+    fn();
+    if (dismissable && open) onToggleOpen();
+  };
+
   return (
     <div
+      ref={ref}
       style={{
         position: 'absolute',
         right: phone ? 12 : 18,
@@ -271,6 +303,7 @@ export function ViewModeMenu({
         <div
           style={{
             width: 246,
+            maxWidth: 'calc(100vw - 24px)',
             background: C.dropdown,
             border: '1px solid rgba(255,255,255,.14)',
             boxShadow: '0 18px 50px rgba(0,0,0,.7)',
@@ -288,7 +321,8 @@ export function ViewModeMenu({
             }}
           >
             <span>VIEW MODE</span>
-            <span>⌥ 1–3</span>
+            {/* Keyboard hints mean nothing on a phone. */}
+            {!phone && <span>⌥ 1–3</span>}
           </div>
 
           {rows.map((r) => {
@@ -298,14 +332,14 @@ export function ViewModeMenu({
               <div key={r.mode} style={{ background: active ? C.greenBg08 : 'transparent' }}>
                 <button
                   className={active ? undefined : 'moderow'}
-                  onClick={() => onMode(r.mode)}
+                  onClick={pick(() => onMode(r.mode))}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     gap: 10,
                     width: '100%',
                     textAlign: 'left',
-                    padding: '10px 11px',
+                    padding: phone ? '13px 11px' : '10px 11px',
                     background: 'transparent',
                     border: 'none',
                     borderBottom: showSeg ? 'none' : `1px solid ${C.divider}`,
@@ -332,7 +366,9 @@ export function ViewModeMenu({
                     </span>
                     <span style={{ ...sans(10), color: C.label }}>{r.sub(paneCount)}</span>
                   </span>
-                  <span style={{ marginLeft: 'auto', ...mono(9, 500), color: C.label }}>{r.key}</span>
+                  {!phone && (
+                    <span style={{ marginLeft: 'auto', ...mono(9, 500), color: C.label }}>{r.key}</span>
+                  )}
                 </button>
 
                 {showSeg && (
@@ -347,7 +383,8 @@ export function ViewModeMenu({
                     {([2, 3, 4] as const).map((n) => (
                       <button
                         key={n}
-                        onClick={() => onPaneCount(n)}
+                        className="segbtn"
+                        onClick={pick(() => onPaneCount(n))}
                         style={{
                           flex: 1,
                           padding: '5px 0',
@@ -368,12 +405,14 @@ export function ViewModeMenu({
       )}
 
       <button
+        aria-expanded={open}
+        aria-label={`View mode: ${triggerLabel}`}
         onClick={onToggleOpen}
         style={{
           display: 'flex',
           alignItems: 'center',
           gap: 9,
-          padding: '9px 12px',
+          padding: phone ? '11px 13px' : '9px 12px',
           background: C.dropdown,
           border: `1px solid ${open ? C.greenBorder45 : 'rgba(255,255,255,.14)'}`,
           boxShadow: '0 10px 30px rgba(0,0,0,.6)',
@@ -396,12 +435,38 @@ export function ViewModeMenu({
  */
 export function HoverTip({ text, children }: { text?: string; children: ReactNode }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  // A finger can't hover: a tap pins the tip, the next tap anywhere drops it.
+  const touched = useRef(false);
+  useEffect(() => {
+    if (!at || !touched.current) return;
+    const close = () => {
+      touched.current = false;
+      setAt(null);
+    };
+    const t = setTimeout(() => document.addEventListener('pointerdown', close, { once: true }), 0);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('pointerdown', close);
+    };
+  }, [at]);
   if (!text) return <>{children}</>;
-  const move = (e: React.MouseEvent) => setAt({ x: e.clientX, y: e.clientY });
-  const width = 340;
+  const move = (e: React.MouseEvent) => {
+    if (!touched.current) setAt({ x: e.clientX, y: e.clientY });
+  };
+  const width = Math.min(340, window.innerWidth - 16);
   const below = at && at.y < window.innerHeight - 120;
   return (
-    <span style={{ display: 'contents' }} onMouseEnter={move} onMouseMove={move} onMouseLeave={() => setAt(null)}>
+    <span
+      style={{ display: 'contents' }}
+      onMouseEnter={move}
+      onMouseMove={move}
+      onMouseLeave={() => !touched.current && setAt(null)}
+      onPointerUp={(e) => {
+        if (e.pointerType === 'mouse') return;
+        touched.current = true;
+        setAt({ x: e.clientX, y: e.clientY });
+      }}
+    >
       {children}
       {at &&
         createPortal(
