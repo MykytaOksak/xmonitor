@@ -153,7 +153,7 @@ function SyncClock({
     >
       <StatusDot color={st.dot} blink={st.blink} size={dotSize} />
       {showLabel && <span style={{ color: st.color }}>{st.word}</span>}
-      <span className="tnum" style={{ color: showLabel ? C.text : C.secondary }}>
+      <span className="tnum" style={{ color: C.secondary }}>
         {fmtClock(vm.at)}
       </span>
     </span>
@@ -452,7 +452,7 @@ function PairPicker({
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 8,
+          gap: 4,
           maxWidth: '100%',
           background: 'transparent',
           border: 'none',
@@ -471,7 +471,30 @@ function PairPicker({
         >
           {title}
         </span>
-        <span style={{ color: C.label, fontSize: caretSize, flex: 'none' }}>▾</span>
+        {/* A stroked chevron instead of the ▾ glyph: it reads clearly at small
+            sizes and turns down while the list is open. */}
+        <svg
+          aria-hidden
+          width={caretSize}
+          height={caretSize}
+          viewBox="0 0 12 12"
+          style={{
+            flex: 'none',
+            color: C.chipText,
+            // Points right at rest, turns down while the list is open.
+            transform: open ? undefined : 'rotate(-90deg)',
+            transition: 'transform .15s',
+          }}
+        >
+          <path
+            d="M2.5 4.25 6 7.75l3.5-3.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.9}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
       </button>
       {open &&
         (phone
@@ -1101,7 +1124,6 @@ function ParallelPane({
           borderBottom: `1px solid ${C.borderFaint}`,
         }}
       >
-        <StatusDot square size={6} color={vm.disabled ? C.label : vm.hasError ? C.red : C.green} />
         <PairPicker
           title={vm.name}
           titleStyle={sans(13, 600)}
@@ -1432,7 +1454,7 @@ export function QuotesView() {
               <PairPicker
                 title={current.name}
                 titleStyle={sans(17, 600)}
-                caretSize={phone ? 16 : 11}
+                caretSize={phone ? 13 : 11}
                 open={s.pairMenuOpen}
                 onOpenChange={(o) => s.set({ pairMenuOpen: o })}
                 vms={pairMenuVms}
