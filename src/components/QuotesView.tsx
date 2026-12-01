@@ -109,54 +109,51 @@ const netGrid = (phone: boolean, narrow: boolean): React.CSSProperties => ({
  */
 function SyncClock({
   vm,
-  showLabel = false,
   size = 10,
-  dotSize = 5,
 }: {
   vm: PairVM;
-  /** One pair has room for the state word; panes show just the dot + clock. */
-  showLabel?: boolean;
   size?: number;
-  dotSize?: number;
 }) {
-  // The age is read on hover, so keep it honest between store updates.
+  // The age in the tip is read live, so keep it honest between store updates.
   useTick(1000, vm.at > 0);
 
   // ERROR is reserved for a pair with nothing live at all. A single dead venue
-  // among several is already flagged by that row's STATUS cell (and, in a pane,
-  // by the header's own dot), so it must not colour the whole readout red.
+  // among several is already flagged by that row's STATUS cell, so it must not
+  // colour the whole readout red.
   const nothingLive = vm.at > 0 && !vm.disabled && vm.bestBuy == null;
   const st = vm.busy
-    ? { dot: C.body, word: 'SYNCING', color: '#9a9a9a', blink: true }
+    ? { word: 'UPDATING', color: C.secondary, blink: true }
     : vm.at === 0
-      ? { dot: C.body, word: 'IDLE', color: '#9a9a9a', blink: false }
+      ? { word: 'IDLE', color: C.secondary, blink: false }
       : nothingLive
-        ? { dot: C.red, word: 'ERROR', color: C.red, blink: false }
-        : { dot: C.green, word: 'SYNCED', color: '#9a9a9a', blink: false };
+        ? { word: 'ERROR', color: C.red, blink: false }
+        : { word: 'SYNCED', color: C.secondary, blink: false };
 
-  const title = vm.busy
-    ? `${vm.name} — syncing now`
-    : vm.at > 0
-      ? `${vm.name} — last synced ${fmtAge(Date.now() - vm.at)}`
-      : `${vm.name} — not synced yet`;
+  // The exact time lives in the tip (hover with a mouse, tap on touch) so the
+  // header only carries the state word at every width.
+  const last = vm.at > 0 ? `last synced ${fmtClock(vm.at)} (${fmtAge(Date.now() - vm.at)})` : 'not synced yet';
+  const tip = vm.busy ? `${vm.name} — updating now · ${last}` : `${vm.name} — ${last}`;
 
   return (
-    <span
-      title={title}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: showLabel ? 7 : 6,
-        flex: 'none',
-        ...mono(size, 500),
-      }}
-    >
-      <StatusDot color={st.dot} blink={st.blink} size={dotSize} />
-      {showLabel && <span style={{ color: st.color }}>{st.word}</span>}
-      <span className="tnum" style={{ color: C.secondary }}>
-        {fmtClock(vm.at)}
+    <HoverTip text={tip}>
+      <span
+        aria-label={`${st.word.toLowerCase()}, ${last}`}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 7,
+          flex: 'none',
+          cursor: 'help',
+          ...mono(size, 500),
+          letterSpacing: '.06em',
+        }}
+      >
+        {/* No dot: the word carries the state, and blinks while updating. */}
+        <span style={{ color: st.color, animation: st.blink ? 'blink 1s infinite' : undefined }}>
+          {st.word}
+        </span>
       </span>
-    </span>
+    </HoverTip>
   );
 }
 
@@ -1484,7 +1481,7 @@ export function QuotesView() {
 
             <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 14, flex: 'none' }}>
               {/* A phone keeps the dot + clock and drops only the state word. */}
-              <SyncClock vm={current} showLabel={!phone} size={phone ? 12 : 10} dotSize={phone ? 7 : 5} />
+              <SyncClock vm={current} size={phone ? 11 : 10} />
               <button
                 className="tap"
                 title="Pair settings"
