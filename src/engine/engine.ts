@@ -189,6 +189,10 @@ function pLimit(max: number) {
 const limit = pLimit(CONCURRENCY);
 
 // ——— per-network quote fetch ———
+/** Sell may sit this far above buy (relative) before the row counts as crossed:
+ *  the two legs are quoted a moment apart, so par venues wobble by dust. */
+const CROSSED_TOLERANCE = 1e-4;
+
 async function fetchNetQuote(pair: PairConfig, netId: NetworkId, notional: number): Promise<NetQuote> {
   const net = NET(netId);
   const t0 = resolveToken(pair.t0, netId, pair);
@@ -199,14 +203,15 @@ async function fetchNetQuote(pair: PairConfig, netId: NetworkId, notional: numbe
       err: `no ${t0 ? pair.t1 : pair.t0} quote leg on ${netId}`,
     };
   }
-  try {
-    // Quote at the real notional so BUY/SELL reflect the rate you'd actually
-    // get at that size (including price impact) — a small probe would show a
-    // marginal rate that differs from a real trade on shallow pools. Genuinely
-    // thin/broken pools blow the round-trip apart and get caught by the gate.
+  // One buy-then-sell round trip at the real notional, so BUY/SELL reflect the
+  // rate you'd actually get at that size (including price impact) — a small
+  // probe would show a marginal rate that differs from a real trade on shallow
+  // pools. Genuinely thin/broken pools blow the round-trip apart and get caught
+  // by the gate below.
+  const roundTrip = async (onchainOnly: boolean) => {
     // BUY t0 with t1: buyPrice = t1 per t0.
     const buyRes = await quote({
-      net, tokenIn: t1.dep, tokenOut: t0.dep, amountInHuman: t1.toActual(notional),
+      net, tokenIn: t1.dep, tokenOut: t0.dep, amountInHuman: t1.toActual(notional), onchainOnly,
     });
     // outHuman is in the ACTUAL traded token; convert to the nominal token the
     // pair is denominated in (identity unless t0 was substituted, e.g. wSPYx).
@@ -215,9 +220,26 @@ async function fetchNetQuote(pair: PairConfig, netId: NetworkId, notional: numbe
     const buyPrice = notional / t0OutNominal;
     // SELL exactly what the buy produced: convert t1 received back to nominal.
     const sellRes = await quote({
-      net, tokenIn: t0.dep, tokenOut: t1.dep, amountInHuman: t0Out,
+      net, tokenIn: t0.dep, tokenOut: t1.dep, amountInHuman: t0Out, onchainOnly,
     });
     const sellPrice = t1.toNominal(sellRes.outHuman) / t0OutNominal;
+    return { buyPrice, sellPrice, router: buyRes.router };
+  };
+  // Selling for more than the buy cost is a round trip that pays, which no real
+  // venue offers — the router priced a leg off an indicative / stale source.
+  const crossed = (r: { buyPrice: number; sellPrice: number }) =>
+    r.sellPrice > r.buyPrice * (1 + CROSSED_TOLERANCE);
+
+  try {
+    let rt = await roundTrip(false);
+    // A crossed quote is re-asked against on-chain pools only; if the venue
+    // still claims free money the row is an error, never a fake opportunity.
+    if (crossed(rt)) {
+      rt = await roundTrip(true);
+      if (crossed(rt)) throw new Error('crossed quote — router priced an unexecutable route');
+    }
+    const { buyPrice, sellPrice } = rt;
+    const buyRes = { router: rt.router };
 
     // Sanity gate: a healthy market round-trips near par (buy ≈ sell). A large
     // gap means the route hit a broken / near-empty pool or a wrong token —

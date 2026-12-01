@@ -33,6 +33,13 @@ export interface QuoteReq {
   tokenIn: TokenDeployment;
   tokenOut: TokenDeployment;
   amountInHuman: number;
+  /**
+   * Quote against on-chain pools only. Set when the first attempt came back
+   * crossed: an aggregator's RFQ / private market-maker sources report
+   * indicative prices that can be far off (KyberSwap's pmm-21 on Arbitrum paid
+   * 1,171 USDC for 1,000 USDT), and nothing on our side can verify them.
+   */
+  onchainOnly?: boolean;
 }
 
 export interface QuoteRes {
@@ -293,7 +300,7 @@ const canoe =
   };
 
 // ——— KyberSwap aggregator (fallback / main EVM) ———
-const kyberswap: Provider = async ({ net, tokenIn, tokenOut, amountInHuman }) => {
+const kyberswap: Provider = async ({ net, tokenIn, tokenOut, amountInHuman, onchainOnly }) => {
   if (!net.kyberSlug) throw new Error('kyberswap: unsupported chain');
   const qs = new URLSearchParams({
     tokenIn: tokenIn.address,
@@ -301,6 +308,7 @@ const kyberswap: Provider = async ({ net, tokenIn, tokenOut, amountInHuman }) =>
     amountIn: toRaw(amountInHuman, tokenIn.decimals),
     gasInclude: 'false',
   });
+  if (onchainOnly) qs.set('excludeRFQSources', 'true');
   const j = await jget('kyber', `${BASE.kyber}/${net.kyberSlug}/api/v1/routes?${qs}`);
   const rs = j?.data?.routeSummary;
   if (!rs?.amountOut) throw new Error('kyberswap: no route');
