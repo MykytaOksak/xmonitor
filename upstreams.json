@@ -2,6 +2,7 @@
   "canoe": "https://canoe.v2.icarus.tools",
   "oku": "https://accounts.v2.icarus.tools",
   "kyber": "https://aggregator-api.kyberswap.com",
+  "kyber-settings": "https://ks-setting.kyberswap.com",
   "openocean": "https://open-api.openocean.finance",
   "eisen": "https://api.hetz-01.eisenfinance.com",
   "rhea": "https://smartx.rhea.finance",

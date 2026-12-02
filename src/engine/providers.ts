@@ -9,6 +9,7 @@ const BASE = {
   canoe: '/px/canoe',
   oku: '/px/oku',
   kyber: '/px/kyber',
+  kyberSettings: '/px/kyber-settings',
   openocean: '/px/openocean',
   eisen: '/px/eisen',
   enso: '/px/enso',
@@ -56,6 +57,7 @@ type RateBucket =
   | 'canoe'
   | 'oku'
   | 'kyber'
+  | 'kyberSettings'
   | 'openocean'
   | 'eisen'
   | 'enso'
@@ -77,6 +79,8 @@ const RATE_LIMITS: Record<RateBucket, { minDelayMs: number; maxRetries: number }
   // are no longer routed through Oku; see networks.ts.)
   oku: { minDelayMs: 150, maxRetries: 2 },
   kyber: { minDelayMs: 650, maxRetries: 2 },
+  // Source list only, read once per chain every few hours.
+  kyberSettings: { minDelayMs: 300, maxRetries: 1 },
   openocean: { minDelayMs: 900, maxRetries: 2 },
   eisen: { minDelayMs: 800, maxRetries: 2 },
   enso: { minDelayMs: 1_100, maxRetries: 2 },
@@ -98,6 +102,7 @@ const rateState: Record<RateBucket, { nextAt: number; tail: Promise<void> }> = {
   canoe: { nextAt: 0, tail: Promise.resolve() },
   oku: { nextAt: 0, tail: Promise.resolve() },
   kyber: { nextAt: 0, tail: Promise.resolve() },
+  kyberSettings: { nextAt: 0, tail: Promise.resolve() },
   openocean: { nextAt: 0, tail: Promise.resolve() },
   eisen: { nextAt: 0, tail: Promise.resolve() },
   enso: { nextAt: 0, tail: Promise.resolve() },
@@ -300,6 +305,64 @@ const canoe =
   };
 
 // ——— KyberSwap aggregator (fallback / main EVM) ———
+// Prop AMMs (KyberSwap's "*-prop" sources: pools a market maker reprices every
+// block) are left out of every Kyber quote. Kyber prices them from its own
+// snapshot of their state, and that snapshot claims more than the route then
+// fills: simulating built Kyber routes on Ethereum with eth_call, routes through
+// goliath/stelaxis/kipseli/wilbrr-prop came out 1-3 bp worse than quoted, and
+// that is how reUSD/USDC on Ethereum showed a BUY ~4 bp better than any real
+// swap, below its own SELL. Without them the quote matched the simulated fill
+// to within 0.2 bp, and the fill itself was no worse. They are not RFQ sources,
+// so excludeRFQSources keeps them; they have to be named.
+//
+// Kyber adds new ones often, so the list is read from Kyber's own source
+// registry per chain, with this snapshot as the fallback when that read fails.
+// Kyber ignores ids that don't exist on a chain.
+const KYBER_PROP_FALLBACK = [
+  '1010-prop', 'bebop-prop', 'biconomy-prop', 'btr-prop', 'caliber-prop', 'daikon-prop',
+  'efra-prop', 'elzorro-prop', 'flux-prop', 'goliath-prop', 'jolt-prop', 'kaliber-prop',
+  'kaliber-rwa-prop', 'kipseli-prop', 'liquidfi-prop', 'manta-prop', 'metric-prop',
+  'metric-propamm', 'nemo-prop', 'nightly-prop', 'prism-prop', 'spire-prop', 'stelaxis-prop',
+  'taurusfi-prop', 'tempest-prop', 'thog-prop', 'tidefi-prop', 'titan-prop', 'uscore-prop',
+  'uniswap-v4-aegisprop', 'uniswap-v4-hyfiprop', 'wasabi-prop', 'wilbrr-prop',
+];
+const KYBER_PROP_TTL_MS = 6 * 60 * 60_000;
+const kyberProps = new Map<string, { ids: string[]; at: number; pending?: Promise<string[]> }>();
+
+async function fetchKyberProps(slug: string): Promise<string[]> {
+  const ids = new Set<string>();
+  for (let page = 1; page <= 10; page++) {
+    const j = await jget('kyberSettings', `${BASE.kyberSettings}/api/v1/dexes?chain=${slug}&page=${page}&pageSize=100`);
+    const dexes: { dexId?: string }[] = j?.data?.dexes ?? [];
+    for (const d of dexes) if (d.dexId && /prop/i.test(d.dexId)) ids.add(d.dexId);
+    if (dexes.length < 100) break;
+  }
+  return [...ids];
+}
+
+/** Prop AMM source ids to exclude on this chain; never throws. */
+async function kyberPropSources(slug: string): Promise<string[]> {
+  const hit = kyberProps.get(slug);
+  if (hit && Date.now() - hit.at < KYBER_PROP_TTL_MS) return hit.ids;
+  if (hit?.pending) return hit.pending;
+  const prev = hit?.ids ?? KYBER_PROP_FALLBACK;
+  const pending = fetchKyberProps(slug)
+    .then((ids) => {
+      // Union with the snapshot: a registry page that comes back short must
+      // not quietly let a known prop AMM back in.
+      const merged = [...new Set([...ids, ...KYBER_PROP_FALLBACK])];
+      kyberProps.set(slug, { ids: merged, at: Date.now() });
+      return merged;
+    })
+    .catch(() => {
+      // Retry in 10 minutes rather than on every quote.
+      kyberProps.set(slug, { ids: prev, at: Date.now() - KYBER_PROP_TTL_MS + 10 * 60_000 });
+      return prev;
+    });
+  kyberProps.set(slug, { ids: prev, at: hit?.at ?? 0, pending });
+  return pending;
+}
+
 const kyberswap: Provider = async ({ net, tokenIn, tokenOut, amountInHuman, onchainOnly }) => {
   if (!net.kyberSlug) throw new Error('kyberswap: unsupported chain');
   const qs = new URLSearchParams({
@@ -308,6 +371,8 @@ const kyberswap: Provider = async ({ net, tokenIn, tokenOut, amountInHuman, onch
     amountIn: toRaw(amountInHuman, tokenIn.decimals),
     gasInclude: 'false',
   });
+  const props = await kyberPropSources(net.kyberSlug);
+  if (props.length) qs.set('excludedSources', props.join(','));
   if (onchainOnly) qs.set('excludeRFQSources', 'true');
   const j = await jget('kyber', `${BASE.kyber}/${net.kyberSlug}/api/v1/routes?${qs}`);
   const rs = j?.data?.routeSummary;

@@ -189,9 +189,12 @@ function pLimit(max: number) {
 const limit = pLimit(CONCURRENCY);
 
 // ——— per-network quote fetch ———
-/** Sell may sit this far above buy (relative) before the row counts as crossed:
- *  the two legs are quoted a moment apart, so par venues wobble by dust. */
-const CROSSED_TOLERANCE = 1e-4;
+/** Sell above buy by more than float noise counts as crossed. This used to be
+ *  1 bp, which let reUSD/USDC on Ethereum show BUY 1.11596 under SELL 1.11601:
+ *  a row that claims a paying round trip is always a mispriced leg, however
+ *  small, so it is re-asked on-chain and shown as ERR if it stays crossed.
+ *  (Fee-free legs like a vault's stake/unstake give buy == sell exactly.) */
+const CROSSED_TOLERANCE = 1e-9;
 
 async function fetchNetQuote(pair: PairConfig, netId: NetworkId, notional: number): Promise<NetQuote> {
   const net = NET(netId);
