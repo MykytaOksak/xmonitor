@@ -99,11 +99,27 @@ function keyedUpstreams(env: KeyedEnv): Plugin {
   };
 }
 
+/**
+ * Gives every build an id, baked into the page as __BUILD_ID__ and written to
+ * dist/version.json. An open tab compares the two (src/update.ts) and moves
+ * onto a new deploy, so it never keeps quoting with an old engine.
+ */
+function buildId(): Plugin {
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return {
+    name: 'xarb-build-id',
+    config: () => ({ define: { __BUILD_ID__: JSON.stringify(id) } }),
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: id }) });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   // '' prefix: load every variable, not just VITE_ ones — these stay in Node.
   const env = loadEnv(mode, '.', '');
   return {
-    plugins: [react(), wasm(), keyedUpstreams(env as KeyedEnv)],
+    plugins: [react(), wasm(), keyedUpstreams(env as KeyedEnv), buildId()],
     resolve: { alias: { buffer: 'buffer/' } },
     define: { global: 'globalThis' },
     build: { target: 'esnext' },

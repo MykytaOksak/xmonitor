@@ -4,10 +4,12 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { installGlobalCrashLogging, installSessionWatch } from './crashlog';
+import { installUpdateCheck } from './update';
 import './styles.css';
 
 installGlobalCrashLogging();
 installSessionWatch();
+installUpdateCheck();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

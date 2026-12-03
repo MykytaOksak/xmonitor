@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { AlertsView } from './components/AlertsView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PortfolioView } from './components/PortfolioView';
@@ -10,7 +10,8 @@ import { initBotSync, stopBotSync } from './engine/bot';
 import { initPortfolioMonitor } from './portfolio/monitor';
 import { useApp } from './state/store';
 import { useIsNarrow } from './useResponsive';
-import { C } from './theme';
+import { C, mono } from './theme';
+import { isStale, reloadNow, subscribeUpdate } from './update';
 
 export default function App() {
   const view = useApp((s) => s.view);
@@ -42,6 +43,7 @@ export default function App() {
     >
       <Rail horizontal={narrow} />
       <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        <UpdateBanner />
         {/* Inside App, so a view that throws is contained here: App stays
             mounted and its effect keeps the quote engine and bot sync running. */}
         <ErrorBoundary scope={`view:${view}`} resetKey={view}>
@@ -51,6 +53,43 @@ export default function App() {
           {view === 'settings' && <SettingsView />}
         </ErrorBoundary>
       </div>
+    </div>
+  );
+}
+
+/** Shown once a newer build is deployed; the tab also reloads itself when hidden. */
+function UpdateBanner() {
+  const stale = useSyncExternalStore(subscribeUpdate, isStale);
+  if (!stale) return null;
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 12,
+        flexWrap: 'wrap',
+        padding: '7px 18px',
+        background: C.greenBg08,
+        borderBottom: `1px solid ${C.greenBorder40}`,
+      }}
+    >
+      <span style={{ ...mono(10, 500), color: C.chipText }}>
+        A new version is deployed. This tab is still quoting with the old one.
+      </span>
+      <button
+        onClick={reloadNow}
+        style={{
+          ...mono(9.5, 600),
+          letterSpacing: '.06em',
+          background: C.greenBg12,
+          border: `1px solid ${C.greenBorder45}`,
+          color: C.green,
+          padding: '4px 10px',
+          cursor: 'pointer',
+        }}
+      >
+        RELOAD
+      </button>
     </div>
   );
 }
