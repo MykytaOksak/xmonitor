@@ -1,6 +1,10 @@
 import type { NetworkId } from '../config/networks';
 
-export type QuoteStatus = 'live' | 'loading' | 'error';
+/** 'crossed': both legs quoted, but selling pays more than buying by more than
+ *  the round trip's gas, so one leg is likely mispriced. The prices are shown
+ *  but left out of best prices, spreads and alerts (everything that reads
+ *  'live' skips them). */
+export type QuoteStatus = 'live' | 'loading' | 'error' | 'crossed';
 
 export interface NetQuote {
   netId: NetworkId;

@@ -47,6 +47,9 @@ export interface QuoteRes {
   outHuman: number;
   /** Aggregator/router that produced the quote (KyberSwap, OKX, …). */
   router: string;
+  /** Gas cost of the route and USD value of the input, when the router reports them. */
+  gasUsd?: number;
+  inUsd?: number;
 }
 
 type Provider = (req: QuoteReq) => Promise<QuoteRes>;
@@ -377,7 +380,13 @@ const kyberswap: Provider = async ({ net, tokenIn, tokenOut, amountInHuman, onch
   const j = await jget('kyber', `${BASE.kyber}/${net.kyberSlug}/api/v1/routes?${qs}`);
   const rs = j?.data?.routeSummary;
   if (!rs?.amountOut) throw new Error('kyberswap: no route');
-  return { outHuman: fromRaw(rs.amountOut, tokenOut.decimals), router: 'KyberSwap' };
+  const usd = (v: unknown) => (Number(v) > 0 ? Number(v) : undefined);
+  return {
+    outHuman: fromRaw(rs.amountOut, tokenOut.decimals),
+    router: 'KyberSwap',
+    gasUsd: usd(rs.gasUsd),
+    inUsd: usd(rs.amountInUsd),
+  };
 };
 
 // ——— OKU Flowstream — single fastest aggregator on Oku-supported chains ———

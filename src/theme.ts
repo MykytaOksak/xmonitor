@@ -17,6 +17,7 @@ export const C = {
 
   green: '#46B27B',
   red: '#D25A5F',
+  amber: '#D9A441',
   tgBlue: '#2AA3E0',
   tgBlueText: '#5CC0EC',
 

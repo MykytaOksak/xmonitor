@@ -189,12 +189,22 @@ function pLimit(max: number) {
 const limit = pLimit(CONCURRENCY);
 
 // ——— per-network quote fetch ———
-/** Sell above buy by more than float noise counts as crossed. This used to be
- *  1 bp, which let reUSD/USDC on Ethereum show BUY 1.11596 under SELL 1.11601:
- *  a row that claims a paying round trip is always a mispriced leg, however
- *  small, so it is re-asked on-chain and shown as ERR if it stays crossed.
- *  (Fee-free legs like a vault's stake/unstake give buy == sell exactly.) */
-const CROSSED_TOLERANCE = 1e-9;
+/** How far SELL may sit above BUY before the row counts as crossed.
+ *
+ *  A real market can cross a little: the buy and the sell take different
+ *  pools, and a gap between pools that pays less than the gas to trade it
+ *  stays open. RLUSD/USDC on Ethereum at $100k bought at 1.000156 and sold at
+ *  1.000164 (0.08 bp, $0.80), both legs filling exactly as quoted when
+ *  simulated on-chain, against ~$19 of gas per leg; USDC/USDT and frxUSD/USDC
+ *  cross by 0.3-0.45 bp the same way. So a cross is allowed up to the round
+ *  trip's gas as reported by the router (cheap-gas chains get almost none),
+ *  capped at CROSSED_MAX. Size alone can't tell these from the 0.45 bp fake
+ *  reUSD/USDC once showed (BUY 1.11596 under SELL 1.11601): that one came from
+ *  prop AMMs, which providers.ts now leaves out of every Kyber quote. Without
+ *  a gas figure only float noise is allowed (fee-free legs like a vault's
+ *  stake/unstake give buy == sell exactly). */
+const CROSSED_MAX = 1e-4; // 1 bp
+const CROSSED_FLOAT = 1e-9;
 
 async function fetchNetQuote(pair: PairConfig, netId: NetworkId, notional: number): Promise<NetQuote> {
   const net = NET(netId);
@@ -226,23 +236,28 @@ async function fetchNetQuote(pair: PairConfig, netId: NetworkId, notional: numbe
       net, tokenIn: t0.dep, tokenOut: t1.dep, amountInHuman: t0Out, onchainOnly,
     });
     const sellPrice = t1.toNominal(sellRes.outHuman) / t0OutNominal;
-    return { buyPrice, sellPrice, router: buyRes.router };
+    // Gas of both legs as a fraction of the trade, when the router gives both.
+    const gas = (buyRes.gasUsd ?? NaN) + (sellRes.gasUsd ?? NaN);
+    const gasFrac = buyRes.inUsd ? gas / buyRes.inUsd : NaN;
+    return { buyPrice, sellPrice, gasFrac, router: buyRes.router };
   };
-  // Selling for more than the buy cost is a round trip that pays, which no real
-  // venue offers — the router priced a leg off an indicative / stale source.
-  const crossed = (r: { buyPrice: number; sellPrice: number }) =>
-    r.sellPrice > r.buyPrice * (1 + CROSSED_TOLERANCE);
+  type RoundTrip = Awaited<ReturnType<typeof roundTrip>>;
+  // Selling for more than the buy cost, after gas, is a round trip that pays,
+  // which no real venue offers: the router priced a leg off an indicative or
+  // stale source.
+  const crossed = (r: RoundTrip) => {
+    const tol = isFinite(r.gasFrac) ? Math.min(Math.max(r.gasFrac, CROSSED_FLOAT), CROSSED_MAX) : CROSSED_FLOAT;
+    return r.sellPrice > r.buyPrice * (1 + tol);
+  };
+  const crossBp = (r: RoundTrip) => ((r.sellPrice / r.buyPrice - 1) * 1e4).toFixed(2);
 
   try {
     let rt = await roundTrip(false);
-    // A crossed quote is re-asked against on-chain pools only; if the venue
-    // still claims free money the row is an error, never a fake opportunity.
-    if (crossed(rt)) {
-      rt = await roundTrip(true);
-      if (crossed(rt)) throw new Error('crossed quote — router priced an unexecutable route');
-    }
+    // A crossed quote is re-asked against on-chain pools only. If it still
+    // crosses, the prices are shown marked CROSSED and kept out of best prices,
+    // spreads and alerts, so it never reads as an opportunity.
+    if (crossed(rt)) rt = await roundTrip(true);
     const { buyPrice, sellPrice } = rt;
-    const buyRes = { router: rt.router };
 
     // Sanity gate: a healthy market round-trips near par (buy ≈ sell). A large
     // gap means the route hit a broken / near-empty pool or a wrong token —
@@ -253,8 +268,15 @@ async function fetchNetQuote(pair: PairConfig, netId: NetworkId, notional: numbe
     if (Math.abs(sellPrice - buyPrice) / buyPrice > 0.15) {
       throw new Error('unreliable quote — thin/broken liquidity');
     }
+    if (crossed(rt)) {
+      return {
+        netId, buy: buyPrice, sell: sellPrice, router: rt.router, status: 'crossed', at: Date.now(),
+        err: `Crossed: sell is ${crossBp(rt)} bp above buy, more than the round trip's gas. ` +
+          'One leg is likely mispriced, so this row is left out of best prices and alerts.',
+      };
+    }
     return {
-      netId, buy: buyPrice, sell: sellPrice, router: buyRes.router, status: 'live', at: Date.now(),
+      netId, buy: buyPrice, sell: sellPrice, router: rt.router, status: 'live', at: Date.now(),
     };
   } catch (e) {
     return {

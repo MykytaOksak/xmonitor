@@ -580,13 +580,14 @@ function NetTableRow({
   hpad: number;
 }) {
   const refreshing = !!q.refreshing;
-  const dot = q.status === 'live' ? C.green : q.status === 'error' ? C.red : C.body;
-  const label = q.status === 'live' ? 'LIVE' : q.status === 'error' ? 'ERR' : 'LOADING';
-  const priceColor = q.status === 'live' ? C.text : C.label;
+  const crossed = q.status === 'crossed';
+  const dot = q.status === 'live' ? C.green : q.status === 'error' ? C.red : crossed ? C.amber : C.body;
+  const label = q.status === 'live' ? 'LIVE' : q.status === 'error' ? 'ERR' : crossed ? 'CROSS' : 'LOADING';
+  const priceColor = q.status === 'live' ? C.text : crossed ? C.secondary : C.label;
   // Dim the (previous) price while this row is being re-fetched.
   const priceOpacity = refreshing && q.status !== 'loading' ? 0.5 : 1;
   const failed = q.status === 'error';
-  const reason = failed ? q.err || 'Quote failed (no reason given)' : undefined;
+  const reason = failed ? q.err || 'Quote failed (no reason given)' : crossed ? q.err : undefined;
   // A phone has no ROUTER / STATUS columns and no hover, so a tap on the row
   // opens them (and the failure reason) as a detail line underneath.
   const [open, setOpen] = useState(false);
@@ -616,7 +617,7 @@ function NetTableRow({
           : undefined
       }
       style={{
-        cursor: phone ? 'pointer' : failed ? 'help' : undefined,
+        cursor: phone ? 'pointer' : reason ? 'help' : undefined,
         ...netGrid(phone, narrow),
         alignItems: 'center',
         padding: `${phone ? 12 : 9}px ${hpad}px`,
@@ -636,7 +637,7 @@ function NetTableRow({
         >
           {NET(q.netId).name}
         </span>
-        {phone && failed && <StatusDot color={C.red} size={7} />}
+        {phone && (failed || crossed) && <StatusDot color={dot} size={7} />}
       </span>
       <span className="tnum" style={{ fontSize: 13, color: priceColor, opacity: priceOpacity }}>
         {fmtPrice(q.buy, pair.dp)}
@@ -686,7 +687,7 @@ function NetTableRow({
           </span>
         </div>
         {reason && (
-          <span style={{ ...mono(10.5, 400), lineHeight: 1.45, color: C.red, overflowWrap: 'anywhere' }}>
+          <span style={{ ...mono(10.5, 400), lineHeight: 1.45, color: dot, overflowWrap: 'anywhere' }}>
             {reason}
           </span>
         )}
@@ -1190,13 +1191,15 @@ function ParallelPane({
             // red dot marks a failed network, and hovering gives the reason.
             const refreshing = !!q.refreshing;
             const failed = q.status === 'error';
-            const priceColor = q.status === 'live' ? C.text : C.label;
+            const crossed = q.status === 'crossed';
+            const priceColor = q.status === 'live' ? C.text : crossed ? C.secondary : C.label;
             const priceOpacity = refreshing && q.status !== 'loading' ? 0.5 : 1;
+            const tip = failed ? q.err || 'Quote failed (no reason given)' : crossed ? q.err : undefined;
             return (
-              <HoverTip key={q.netId} text={failed ? q.err || 'Quote failed (no reason given)' : undefined}>
+              <HoverTip key={q.netId} text={tip}>
               <div
                 className="hoverrow"
-                style={{ ...grid, alignItems: 'center', padding: '8px 13px', cursor: failed ? 'help' : undefined }}
+                style={{ ...grid, alignItems: 'center', padding: '8px 13px', cursor: tip ? 'help' : undefined }}
               >
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                   <NetLogo id={q.netId} size={13} />
@@ -1212,6 +1215,7 @@ function ParallelPane({
                     {NET(q.netId).name}
                   </span>
                   {failed && <StatusDot color={C.red} />}
+                  {crossed && <StatusDot color={C.amber} />}
                 </span>
                 <span
                   className="tnum"
