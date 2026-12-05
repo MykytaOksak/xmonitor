@@ -7,6 +7,7 @@ export type NetworkId =
   | 'avalanche'
   | 'avalancheMint'
   | 'ethereumMint'
+  | 'arc'
   | 'mantle'
   | 'katana'
   | 'ink'
@@ -119,6 +120,13 @@ export const NETWORKS: Record<NetworkId, Network> = {
     id: 'ethereumMint', name: 'Ethereum', mono: 'Ξ', color: '#6E79D6', kind: 'evm',
     chainId: 1,
     routes: ['reusd-mintredeem'],
+  },
+  arc: {
+    // Circle's chain. Priced through KyberSwap; Morpho liquidations here are
+    // watched by src/morpho.
+    id: 'arc', name: 'Arc', mono: 'AR', color: '#5B8DB8', kind: 'evm',
+    chainId: 5042, kyberSlug: 'arc',
+    routes: ['kyberswap'],
   },
   mantle: {
     id: 'mantle', name: 'Mantle', mono: 'M', color: '#6FA095', kind: 'evm',

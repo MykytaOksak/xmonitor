@@ -4,10 +4,12 @@ import type { NetworkId } from '../config/networks';
 import { PAIRS, pairById, setCustomPairs, type CustomPairSpec } from '../config/pairs';
 import { arbOf, DEFAULT_ARB } from '../engine/arb';
 import { fmtPrice } from '../engine/format';
+import { DEFAULT_MORPHO_WATCHES } from '../morpho/config';
 import type {
   ArbAlert,
   BotNotification,
   BotStatus,
+  MorphoWatch,
   NetQuote,
   PairAlert,
   PairSnapshot,
@@ -15,7 +17,7 @@ import type {
   SyncState,
 } from '../engine/types';
 
-export type View = 'quotes' | 'alerts' | 'portfolio' | 'settings';
+export type View = 'quotes' | 'alerts' | 'portfolio' | 'liquidations' | 'settings';
 export type SortKey = 'buy' | 'sell';
 export type SortDir = 'asc' | 'desc';
 export type QuotesMode = 'single' | 'scroll' | 'parallel';
@@ -53,6 +55,7 @@ export interface AppState {
   disabledNets: Record<string, boolean>; // `${pairId}:${netId}` -> true
   drafts: Record<string, PairAlert>; // alert drafts being edited
   savedAlerts: Record<string, PairAlert>; // committed alerts, used by the engine
+  morphoWatches: Record<string, MorphoWatch>; // `${chainId}:${marketId}` -> watch
   threshold: number; // global min profit %, filters the feed
   refresh: number; // seconds
 
@@ -96,6 +99,7 @@ export interface AppState {
   toggleAlertNet: (pairId: string, side: 'buy' | 'sell', netName: string) => void;
   saveAlerts: () => void;
   setAlertPaused: (pairId: string, paused: boolean) => void;
+  setMorphoWatch: (key: string, watch: MorphoWatch | null) => void;
 }
 
 /** Effective sync state shown in the header (simulation wins). */
@@ -160,6 +164,7 @@ export const useApp = create<AppState>()(
       disabledNets: {},
       drafts: {},
       savedAlerts: {},
+      morphoWatches: DEFAULT_MORPHO_WATCHES(),
       threshold: 0.05,
       refresh: 15,
 
@@ -333,6 +338,13 @@ export const useApp = create<AppState>()(
         const unchanged = !draft || JSON.stringify(draft) === JSON.stringify(cur.savedAlerts[cur.alertSel]);
         if (!cur.botToken || unchanged) saveTimer = setTimeout(() => set({ saveState: 'saved' }), 500);
       },
+      setMorphoWatch: (key, watch) =>
+        set((s) => {
+          const morphoWatches = { ...s.morphoWatches };
+          if (watch) morphoWatches[key] = watch;
+          else delete morphoWatches[key];
+          return { morphoWatches };
+        }),
       setAlertPaused: (pairId, paused) =>
         set((s) => {
           const saved = s.savedAlerts[pairId];
@@ -365,6 +377,7 @@ export const useApp = create<AppState>()(
         disabledNets: s.disabledNets,
         drafts: s.drafts,
         savedAlerts: s.savedAlerts,
+        morphoWatches: s.morphoWatches,
         threshold: s.threshold,
         refresh: s.refresh,
         botToken: s.botToken,

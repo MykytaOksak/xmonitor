@@ -17,9 +17,11 @@
   "okx": "https://www.okx.com",
   "plasma": "https://rpc.plasma.to",
   "eth": "https://ethereum-rpc.publicnode.com",
+  "arc": "https://rpc.blockdaemon.mainnet.arc.io",
   "base": "https://mainnet.base.org",
   "monad": "https://rpc.monad.xyz",
   "routescan": "https://api.routescan.io",
   "llama": "https://coins.llama.fi",
+  "morpho-api": "https://api.morpho.org",
   "bot": "https://xarb-bot.fly.dev"
 }

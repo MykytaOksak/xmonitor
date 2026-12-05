@@ -544,7 +544,7 @@ function BotPanel() {
 }
 
 /** Sharp-corner on/off switch. */
-function Switch({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
+export function Switch({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
   return (
     <button
       className="tap"

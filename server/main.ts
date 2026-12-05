@@ -1,5 +1,6 @@
-// XARB bot server: runs the quote engine 24/7, evaluates price alerts, and
-// serves the Telegram bot plus the settings API the website syncs with.
+// XARB bot server: runs the quote engine 24/7, evaluates price alerts, watches
+// Morpho liquidations, and serves the Telegram bot plus the settings API the
+// website syncs with.
 //
 //   npm run server        (reads .env.local; see .env.example)
 import './polyfill';
@@ -8,6 +9,7 @@ import { useApp } from '../src/state/store';
 import { evaluateAlerts } from './alerts';
 import { notify, startBot } from './bot';
 import { startHttp } from './http';
+import { startMorpho } from './morpho';
 import { initSettings } from './settings';
 
 const refresh = parseInt(process.env.SCAN_SECONDS ?? '', 10);
@@ -22,5 +24,6 @@ onScanCycle(() => {
 startEngine();
 startHttp(parseInt(process.env.PORT ?? '8080', 10));
 void startBot();
+startMorpho();
 
 process.on('unhandledRejection', (e) => console.error('[server] unhandled rejection:', e));

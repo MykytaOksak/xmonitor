@@ -1,12 +1,14 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { AlertsView } from './components/AlertsView';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { LiquidationsView } from './components/LiquidationsView';
 import { PortfolioView } from './components/PortfolioView';
 import { QuotesView } from './components/QuotesView';
 import { Rail } from './components/Rail';
 import { SettingsView } from './components/SettingsView';
 import { startEngine, stopEngine } from './engine/engine';
 import { initBotSync, stopBotSync } from './engine/bot';
+import { initMorphoMonitor } from './morpho/monitor';
 import { initPortfolioMonitor } from './portfolio/monitor';
 import { useApp } from './state/store';
 import { useIsNarrow } from './useResponsive';
@@ -21,6 +23,7 @@ export default function App() {
     startEngine();
     initBotSync(); // share alerts with the bot server, once linked
     initPortfolioMonitor(); // resume position tracking if a wallet was saved
+    initMorphoMonitor(); // liquidation alerts as browser notifications
     if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
       void Notification.requestPermission();
     }
@@ -50,6 +53,7 @@ export default function App() {
           {view === 'quotes' && <QuotesView />}
           {view === 'alerts' && <AlertsView />}
           {view === 'portfolio' && <PortfolioView />}
+          {view === 'liquidations' && <LiquidationsView />}
           {view === 'settings' && <SettingsView />}
         </ErrorBoundary>
       </div>

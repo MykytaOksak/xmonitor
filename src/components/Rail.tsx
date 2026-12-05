@@ -2,10 +2,12 @@ import { C, mono } from '../theme';
 import { useApp, type View } from '../state/store';
 import { Logo } from './Logo';
 
-const ITEMS: { view: View; label: string }[] = [
+const ITEMS: { view: View; label: string; short?: string }[] = [
   { view: 'quotes', label: 'QUOTES' },
   { view: 'alerts', label: 'ALERTS' },
   { view: 'portfolio', label: 'PORTFOLIO' },
+  // The phone's top bar has a fifth of its width per tab.
+  { view: 'liquidations', label: 'LIQUIDATIONS', short: 'LIQS' },
   { view: 'settings', label: 'SETTINGS' },
 ];
 
@@ -54,7 +56,7 @@ export function Rail({ horizontal = false }: { horizontal?: boolean }) {
               : { padding: '16px 0', writingMode: 'vertical-rl' }),
           }}
         >
-          {it.label}
+          {horizontal && it.short ? it.short : it.label}
         </button>
       ))}
     </div>

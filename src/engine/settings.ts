@@ -4,15 +4,17 @@
 // the site merge per key (one pair's alert, one pair's notional) instead of
 // one whole copy overwriting the other.
 import type { CustomPairSpec } from '../config/pairs';
-import type { SettingsOp, SharedSettings } from './types';
+import { DEFAULT_MORPHO_WATCHES, isWatchKey } from '../morpho/config';
+import type { MorphoWatch, SettingsOp, SharedSettings } from './types';
 
-export const SHARED_SECTIONS = ['savedAlerts', 'amounts', 'disabledNets', 'customPairs'] as const;
+export const SHARED_SECTIONS = ['savedAlerts', 'amounts', 'disabledNets', 'customPairs', 'morphoWatches'] as const;
 
 export const emptySettings = (): SharedSettings => ({
   savedAlerts: {},
   amounts: {},
   disabledNets: {},
   customPairs: [],
+  morphoWatches: DEFAULT_MORPHO_WATCHES(),
 });
 
 export function applyOps(cur: SharedSettings, ops: SettingsOp[]): SharedSettings {
@@ -21,6 +23,7 @@ export function applyOps(cur: SharedSettings, ops: SettingsOp[]): SharedSettings
     amounts: { ...cur.amounts },
     disabledNets: { ...cur.disabledNets },
     customPairs: [...cur.customPairs],
+    morphoWatches: { ...cur.morphoWatches },
   };
   for (const op of ops) {
     if (op.section === 'customPairs') {
@@ -37,7 +40,7 @@ export function applyOps(cur: SharedSettings, ops: SettingsOp[]): SharedSettings
 
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-function diffMap<S extends 'savedAlerts' | 'amounts' | 'disabledNets'>(
+function diffMap<S extends 'savedAlerts' | 'amounts' | 'disabledNets' | 'morphoWatches'>(
   section: S,
   prev: SharedSettings[S],
   next: SharedSettings[S],
@@ -57,6 +60,7 @@ export function diffSettings(prev: SharedSettings, next: SharedSettings): Settin
     ...diffMap('savedAlerts', prev.savedAlerts, next.savedAlerts),
     ...diffMap('amounts', prev.amounts, next.amounts),
     ...diffMap('disabledNets', prev.disabledNets, next.disabledNets),
+    ...diffMap('morphoWatches', prev.morphoWatches, next.morphoWatches),
   ];
   const byId = (list: CustomPairSpec[]) => new Map(list.map((c) => [c.id, c]));
   const a = byId(prev.customPairs);
@@ -72,6 +76,7 @@ export const pickShared = (s: SharedSettings): SharedSettings => ({
   amounts: s.amounts,
   disabledNets: s.disabledNets,
   customPairs: s.customPairs,
+  morphoWatches: s.morphoWatches,
 });
 
 /** Shape check for ops arriving over the network; drops anything malformed. */
@@ -88,7 +93,8 @@ export function validOps(raw: unknown): SettingsOp[] | null {
       (section === 'amounts' && typeof value === 'number' && isFinite(value) && value > 0) ||
       (section === 'disabledNets' && typeof value === 'boolean') ||
       (section === 'savedAlerts' && isPairAlert(value)) ||
-      (section === 'customPairs' && isCustomPair(value, key));
+      (section === 'customPairs' && isCustomPair(value, key)) ||
+      (section === 'morphoWatches' && isWatchKey(key) && isMorphoWatch(value));
     if (!ok) return null;
     ops.push(o as SettingsOp);
   }
@@ -123,6 +129,27 @@ const isPairAlert = (v: unknown): boolean => {
 const isArb = (v: unknown): boolean => {
   const s = v as Record<string, unknown> | null;
   return !!s && typeof s.enabled === 'boolean' && typeof s.minSpread === 'string' && typeof s.cooldown === 'string';
+};
+
+const isNumStr = (v: unknown) => typeof v === 'string' && v.length < 32;
+
+const isMorphoWatch = (v: unknown): boolean => {
+  const w = v as MorphoWatch | null;
+  return (
+    !!w &&
+    typeof w.label === 'string' &&
+    w.label.length < 64 &&
+    !!w.liq &&
+    typeof w.liq.enabled === 'boolean' &&
+    isNumStr(w.liq.minUsd) &&
+    !!w.gap &&
+    typeof w.gap.enabled === 'boolean' &&
+    isNumStr(w.gap.minUsd) &&
+    isNumStr(w.gap.pct) &&
+    typeof w.gap.binance === 'string' &&
+    /^[A-Z0-9]{0,20}$/.test(w.gap.binance) &&
+    (w.paused === undefined || typeof w.paused === 'boolean')
+  );
 };
 
 const isCustomPair = (v: unknown, key: string): boolean => {

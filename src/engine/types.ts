@@ -71,6 +71,24 @@ export interface PairAlert {
 }
 
 /**
+ * A watched Morpho market (key `<chainId>:<marketId>`, Morpho's own selector).
+ * Amounts are USD, thresholds numeric strings like the price alerts.
+ */
+export interface MorphoWatch {
+  /** "cirBTC/USDC": collateral/loan, filled in when the market is added. */
+  label: string;
+  /** Notify every liquidation repaying at least minUsd. */
+  liq: { enabled: boolean; minUsd: string };
+  /**
+   * After a liquidation of at least minUsd, compare the collateral's on-chain
+   * price with Binance's `binance` pair and notify when they are more than
+   * `pct` percent apart.
+   */
+  gap: { enabled: boolean; minUsd: string; pct: string; binance: string };
+  paused?: boolean;
+}
+
+/**
  * Settings shared between the website and the bot server. The server holds
  * the copy of record; both sides edit it one key at a time.
  */
@@ -79,6 +97,7 @@ export interface SharedSettings {
   amounts: Record<string, number>;
   disabledNets: Record<string, boolean>;
   customPairs: import('../config/pairs').CustomPairSpec[];
+  morphoWatches: Record<string, MorphoWatch>;
 }
 
 /** One key-level edit: set `value`, or delete the key when it is null. */
@@ -86,12 +105,13 @@ export type SettingsOp =
   | { section: 'savedAlerts'; key: string; value: PairAlert | null }
   | { section: 'amounts'; key: string; value: number | null }
   | { section: 'disabledNets'; key: string; value: boolean | null }
-  | { section: 'customPairs'; key: string; value: import('../config/pairs').CustomPairSpec | null };
+  | { section: 'customPairs'; key: string; value: import('../config/pairs').CustomPairSpec | null }
+  | { section: 'morphoWatches'; key: string; value: MorphoWatch | null };
 
 export interface BotNotification {
   id: number;
   at: number;
-  kind: 'price' | 'arb' | 'portfolio' | 'system';
+  kind: 'price' | 'arb' | 'portfolio' | 'morpho' | 'system';
   text: string;
   delivered: boolean;
 }

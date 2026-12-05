@@ -121,13 +121,14 @@ export function initBotSync(): void {
     subscribed = true;
     useApp.subscribe((s, prev) => {
       if (applying || !s.botToken) return;
-      // Quotes update the store many times a second; only the four shared
+      // Quotes update the store many times a second; only the shared
       // sections matter here, and they change by reference when edited.
       if (
         s.savedAlerts === prev.savedAlerts &&
         s.amounts === prev.amounts &&
         s.disabledNets === prev.disabledNets &&
-        s.customPairs === prev.customPairs
+        s.customPairs === prev.customPairs &&
+        s.morphoWatches === prev.morphoWatches
       ) {
         return;
       }
