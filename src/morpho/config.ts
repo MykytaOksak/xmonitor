@@ -49,6 +49,20 @@ export const MORPHO_CHAINS: Record<number, MorphoChain> = {
     historyBlocks: 7_200,
     explorer: 'https://etherscan.io',
   },
+  8453: {
+    chainId: 8453,
+    slug: 'base',
+    name: 'Base',
+    net: 'base',
+    morpho: '0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb',
+    multicall: MULTICALL3,
+    // publicnode: the one public Base RPC with wide log ranges (mainnet.base.org
+    // rate-limits, the rest cap eth_getLogs at 10–1000 blocks).
+    rpc: '/px/base-logs',
+    maxRange: 50_000,
+    historyBlocks: 43_200, // 2s blocks
+    explorer: 'https://basescan.org',
+  },
 };
 
 const CHAIN_BY_SLUG = Object.fromEntries(Object.values(MORPHO_CHAINS).map((c) => [c.slug, c]));
@@ -82,7 +96,8 @@ export function parseMarketInput(input: string): { key: string } | { error: stri
   }
   const chain = CHAIN_BY_SLUG[slug.toLowerCase()];
   if (!chain) {
-    const names = Object.values(MORPHO_CHAINS).map((c) => c.name).join(' and ');
+    const all = Object.values(MORPHO_CHAINS).map((c) => c.name);
+    const names = `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}`;
     return { error: `Only ${names} markets are supported${slug ? ` (link is for "${slug}")` : ''}` };
   }
   return { key: watchKey(chain.chainId, id) };

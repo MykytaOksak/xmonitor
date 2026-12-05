@@ -206,8 +206,11 @@ export async function loadPositions(mk: MarketInfo, users: string[]): Promise<Po
 /** Addresses with debt in the market, from Morpho's API (paged). */
 export async function fetchBorrowers(chainId: number, marketId: string): Promise<string[]> {
   const users: string[] = [];
-  for (let skip = 0; skip < 20_000; skip += 1000) {
-    const query = `{ marketPositions(first: 1000, skip: ${skip}, where: { marketUniqueKey_in: ["${marketId}"], chainId_in: [${chainId}], borrowShares_gte: 1 }) { items { user { address } } } }`;
+  // The API refuses skip > 10,000, so big markets (Base cbBTC/USDC has 30k+
+  // borrowers) come back largest debt first: the 11k it serves hold nearly
+  // all of the debt, and the tail is dust.
+  for (let skip = 0; skip <= 10_000; skip += 1000) {
+    const query = `{ marketPositions(first: 1000, skip: ${skip}, orderBy: BorrowShares, orderDirection: Desc, where: { marketUniqueKey_in: ["${marketId}"], chainId_in: [${chainId}], borrowShares_gte: 1 }) { items { user { address } } } }`;
     const r = await fetch('/px/morpho-api/graphql', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
