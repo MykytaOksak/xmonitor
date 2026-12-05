@@ -10,7 +10,7 @@ import {
   subscribeMorpho,
   type MarketView,
 } from '../morpho/monitor';
-import { fmtAmount, GAP_PROBE_USD, num, txUrl } from '../morpho/watch';
+import { fmtAmount, GAP_CHECK_MS, GAP_PROBE_USD, num, txUrl } from '../morpho/watch';
 import { useApp } from '../state/store';
 import { C, capsLabel, mono, sans } from '../theme';
 import { useIsNarrow } from '../useResponsive';
@@ -209,11 +209,9 @@ function MarketCard({ k, w, v }: { k: string; w: MorphoWatch; v?: MarketView }) 
           </div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <span style={fieldLabel}>Check price vs Binance after a liquidation</span>
+          <span style={fieldLabel}>Price vs Binance (checked every {GAP_CHECK_MS / 1000}s)</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <Switch on={w.gap.enabled} onClick={() => set({ gap: { ...w.gap, enabled: !w.gap.enabled } })} label="Price gap alerts" />
-            <span style={{ ...mono(10, 400), color: C.secondary }}>of at least</span>
-            <UnitInput prefix="$" width={110} fontSize={12} value={w.gap.minUsd} onChange={(x) => set({ gap: { ...w.gap, minUsd: clean(x) } })} />
             <span style={{ ...mono(10, 400), color: C.secondary }}>alert above</span>
             <UnitInput suffix="%" width={72} fontSize={12} value={w.gap.pct} onChange={(x) => set({ gap: { ...w.gap, pct: clean(x) } })} />
             <span style={{ ...mono(10, 400), color: C.secondary }}>vs</span>
@@ -223,6 +221,10 @@ function MarketCard({ k, w, v }: { k: string; w: MorphoWatch; v?: MarketView }) 
               value={w.gap.binance}
               onChange={(x) => set({ gap: { ...w.gap, binance: x.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20) } })}
             />
+            <span style={{ ...mono(10, 400), color: C.secondary }}>repeat every</span>
+            <UnitInput suffix="min" width={78} fontSize={12} value={w.gap.every ?? '5'} onChange={(x) => set({ gap: { ...w.gap, every: clean(x) } })} />
+            <span style={{ ...mono(10, 400), color: C.secondary }}>and right after a liquidation of</span>
+            <UnitInput prefix="$" width={110} fontSize={12} value={w.gap.minUsd} onChange={(x) => set({ gap: { ...w.gap, minUsd: clean(x) } })} />
           </div>
         </div>
       </div>

@@ -1,5 +1,6 @@
 // The site's side of the Morpho watch. Runs app-wide while the site is open:
-// follows new blocks every 15s and turns alerts into browser notifications
+// follows new blocks every 15s, checks the Binance gap every 30s, and turns
+// alerts into browser notifications
 // (the bot server sends the same alerts to Telegram), and, while the
 // Liquidations tab is in view, keeps each market's state, riskiest borrowers,
 // recent liquidations and Binance gap fresh. State is a small external store
@@ -87,7 +88,8 @@ async function poll() {
   if (polling) return;
   polling = true;
   try {
-    const { alerts, liquidations } = await watcher.poll(active(useApp.getState().morphoWatches));
+    const { alerts, liquidations, gaps } = await watcher.poll(active(useApp.getState().morphoWatches));
+    for (const [key, gap] of gaps) patchMarket(key, { gap });
     if (liquidations.length) {
       const byKey = new Map<string, Liquidation[]>();
       for (const l of liquidations) byKey.set(l.key, [...(byKey.get(l.key) ?? []), l]);

@@ -148,6 +148,7 @@ const isMorphoWatch = (v: unknown): boolean => {
     isNumStr(w.gap.pct) &&
     typeof w.gap.binance === 'string' &&
     /^[A-Z0-9]{0,20}$/.test(w.gap.binance) &&
+    (w.gap.every === undefined || isNumStr(w.gap.every)) &&
     (w.paused === undefined || typeof w.paused === 'boolean')
   );
 };

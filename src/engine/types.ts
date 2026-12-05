@@ -80,11 +80,12 @@ export interface MorphoWatch {
   /** Notify every liquidation repaying at least minUsd. */
   liq: { enabled: boolean; minUsd: string };
   /**
-   * After a liquidation of at least minUsd, compare the collateral's on-chain
-   * price with Binance's `binance` pair and notify when they are more than
-   * `pct` percent apart.
+   * Compare the collateral's on-chain price with Binance's `binance` pair
+   * every half minute and notify while they are more than `pct` percent
+   * apart: on crossing, then every `every` minutes while it lasts (default
+   * 5). A liquidation of at least minUsd checks at once and always alerts.
    */
-  gap: { enabled: boolean; minUsd: string; pct: string; binance: string };
+  gap: { enabled: boolean; minUsd: string; pct: string; binance: string; every?: string };
   paused?: boolean;
 }
 

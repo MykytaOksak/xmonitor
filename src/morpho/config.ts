@@ -100,7 +100,7 @@ export function binanceFor(collateral: string, loan: string): string {
 export const newWatch = (label: string, binance: string): MorphoWatch => ({
   label,
   liq: { enabled: true, minUsd: '10000' },
-  gap: { enabled: !!binance, minUsd: '30000', pct: '1', binance },
+  gap: { enabled: !!binance, minUsd: '30000', pct: '1', binance, every: '5' },
 });
 
 /** Arc cirBTC/USDC, the first market the tab watched. */
