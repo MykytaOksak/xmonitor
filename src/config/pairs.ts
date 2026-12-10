@@ -66,6 +66,7 @@ export const PAIRS: PairConfig[] = [
   P('USDG', 'USDC', ['ethereum', 'arbitrum', 'ink', 'solana', 'xlayer']),
   P('reUSD', 'USDC', ['ethereum', 'ethereumMint', 'arbitrum', 'solana'], { note: '+mint/redeem' }),
   P('frxUSD', 'USDC', ['ethereum']),
+  P('USDGO', 'USDC', ['solana']),
   P('PYUSD', 'USDC', ['bybitCex', 'ethereum', 'arbitrum', 'solana']),
   P('RLUSD', 'USDC', ['binanceCex', 'bybitCex', 'ethereum']),
   // ——— xStocks: same equity quoted on a CEX and two chains ———

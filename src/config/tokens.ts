@@ -289,6 +289,11 @@ export const TOKENS: TokenMap = {
     // converted at the live rate, as for USDe above.
     bybitCex: T('PYUSD', 6), // exchange currency code, not an address
   },
+  USDGO: {
+    // Anchorage's USDGO. Verified on-chain: Token-2022 mint, symbol USDGO,
+    // 6 dp, transfer fee 0; Jupiter lists it as verified.
+    solana: T('72puLt71H93Z9CzHuBRTwFpL4TG3WZUhnoCC7p8gxigu', 6),
+  },
   frxUSD: {
     // Frax USD — a NEW contract, not the renamed legacy FRAX
     // (0x853d…b99e still reports symbol FRAX). Verified on-chain: symbol
