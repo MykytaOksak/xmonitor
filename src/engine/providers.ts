@@ -1,6 +1,6 @@
 import { NETWORKS, type Network, type QuoteRoute } from '../config/networks';
 import { tokenOn, type TokenDeployment } from '../config/tokens';
-import { sleep } from './timers';
+import { sleep, withTimeout } from './timers';
 import { quoteUniV3Pool, quoteUniV3PoolAt } from './univ3pool';
 
 // In dev, requests go through the Vite proxy (see vite.config.ts) to dodge
@@ -982,7 +982,16 @@ function hydrationConnection(): Promise<any> {
   if (!hydrationApi) {
     hydrationApi = (async () => {
       const { ApiPromise, WsProvider } = await import('@polkadot/api');
-      return ApiPromise.create({ provider: new WsProvider(HYDRATION_WSS), noInitWarn: true });
+      // ApiPromise.create waits for the chain to be ready and the provider
+      // reconnects forever, so a node that never answers would leave this
+      // pending for good. Give up, close the socket and let the next scan retry.
+      const provider = new WsProvider(HYDRATION_WSS);
+      try {
+        return await withTimeout(ApiPromise.create({ provider, noInitWarn: true }), 20_000, 'hydration connect');
+      } catch (e) {
+        void provider.disconnect().catch(() => {});
+        throw e;
+      }
     })().catch((e) => {
       // Never cache a failed connection — the next scan should retry.
       hydrationApi = null;
@@ -997,10 +1006,14 @@ function hydrationCtx(): Promise<any> {
   const now = Date.now();
   if (!hydrationSdk || now - hydrationSdk.at > HYDRATION_CTX_MAX_AGE_MS) {
     const prev = hydrationSdk;
-    const ctx = (async () => {
-      const [api, { createSdkContext }] = await Promise.all([hydrationConnection(), import('@galacticcouncil/sdk')]);
-      return createSdkContext(api);
-    })();
+    const ctx = withTimeout(
+      (async () => {
+        const [api, { createSdkContext }] = await Promise.all([hydrationConnection(), import('@galacticcouncil/sdk')]);
+        return createSdkContext(api);
+      })(),
+      40_000,
+      'hydration',
+    );
     const entry = { ctx, at: now };
     hydrationSdk = entry;
     ctx.catch(() => {

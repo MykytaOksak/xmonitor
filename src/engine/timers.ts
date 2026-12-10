@@ -51,13 +51,30 @@ function getWorker(): Worker | null {
   }
 }
 
-/** Sleep that keeps its real duration in a background tab. */
+/** Main-thread backstop: how much later than the worker it may fire. */
+const BACKSTOP_GRACE_MS = 2_000;
+
+/**
+ * Sleep that keeps its real duration in a background tab. A main-thread timer
+ * backs up the worker's: if the worker stops answering without an error
+ * (frozen or dropped with the page), every sleep, and every scan waiting on
+ * one, would otherwise hang for good. In a background tab the backstop is
+ * throttled, so it only decides when the worker has gone quiet.
+ */
 export function sleep(ms: number): Promise<void> {
   const w = getWorker();
   if (!w) return new Promise((resolve) => setTimeout(resolve, ms));
   return new Promise((resolve) => {
     const id = nextId++;
-    pending.set(id, { resolve });
+    const backstop = setTimeout(() => {
+      if (pending.delete(id)) resolve();
+    }, ms + BACKSTOP_GRACE_MS);
+    pending.set(id, {
+      resolve: () => {
+        clearTimeout(backstop);
+        resolve();
+      },
+    });
     w.postMessage({ id, ms });
   });
 }
@@ -87,4 +104,23 @@ export function setBackgroundInterval(fn: () => void, ms: number): () => void {
   return () => {
     cancelled = true;
   };
+}
+
+/**
+ * Settle within `ms` no matter what: rejects with `${label}: timed out` if
+ * `p` hasn't settled by then. `p` itself keeps running; this only stops the
+ * caller waiting on it. For work that can wait forever without a fetch to
+ * time out — a websocket that never becomes ready, a subscription that died.
+ */
+export function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  let done = false;
+  return Promise.race([
+    p.finally(() => {
+      done = true;
+    }),
+    sleep(ms).then(() => {
+      if (!done) throw new Error(`${label}: timed out after ${Math.round(ms / 1000)}s`);
+      return p;
+    }),
+  ]);
 }

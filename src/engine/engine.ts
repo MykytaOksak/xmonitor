@@ -4,11 +4,19 @@ import { isXStock, tokenOn, type TokenDeployment } from '../config/tokens';
 import { nowTime } from './format';
 import { quote } from './providers';
 import { refreshRates, usdcUsdtRate, vaultRate, xstockUiScale, xstockWrapRate } from './rates';
-import { setBackgroundTimeout } from './timers';
+import { setBackgroundTimeout, withTimeout } from './timers';
 import { defaultAlert, useApp } from '../state/store';
 import type { NetQuote } from './types';
 
 const CONCURRENCY = 4;
+/**
+ * Longest one network row may take, both legs and any re-ask included. A row
+ * holds one of the CONCURRENCY slots while it runs, so a quote that never
+ * settles (Hydration's websocket can wait forever) would otherwise stall
+ * every pair behind it and, with it, the whole scan loop.
+ */
+const NET_TIMEOUT_MS = 60_000;
+const RATES_TIMEOUT_MS = 30_000;
 
 // ——— token resolution (with per-chain substitutions) ———
 // A resolved token carries its on-chain deployment plus converters between the
@@ -311,7 +319,12 @@ async function scanPair(pair: PairConfig): Promise<boolean> {
     nets.map((n) =>
       limit(async () => {
         useApp.getState().setRefreshing(pair.id, n, true);
-        const row = await fetchNetQuote(pair, n, notional);
+        const row = await withTimeout(fetchNetQuote(pair, n, notional), NET_TIMEOUT_MS, 'quote').catch(
+          (e): NetQuote => ({
+            netId: n, buy: null, sell: null, router: '—', status: 'error', at: Date.now(),
+            err: e instanceof Error ? e.message : String(e),
+          }),
+        );
         useApp.getState().updateRow(pair.id, row);
         return row;
       }),
@@ -334,6 +347,8 @@ export function onScanCycle(fn: () => void): () => void {
 // ——— scan loop ———
 let scanning = false;
 let scanStartedAt = 0;
+/** Bumped by every scan, so a stuck scan that settles late can't clear a newer one's `scanning`. */
+let scanGen = 0;
 // If a scan has "run" longer than this it's presumed stuck (e.g. its fetches
 // froze with the tab), so a new scan is allowed through instead of being
 // blocked forever by the guard — this is what let the app hang on return.
@@ -348,13 +363,14 @@ export async function scanAll(): Promise<void> {
   if (scanning && Date.now() - scanStartedAt < STUCK_SCAN_MS) return;
   scanning = true;
   scanStartedAt = Date.now();
+  const gen = ++scanGen;
   const app = useApp.getState();
   app.set({ engineSync: 'syncing' });
   try {
     // A rate-fetch failure must not abort the scan — Plasma scaling falls back
     // to the last cached USDC/USDT rate.
     try {
-      await refreshRates();
+      await withTimeout(refreshRates(), RATES_TIMEOUT_MS, 'rates');
     } catch {
       /* keep last cached rate */
     }
@@ -378,7 +394,7 @@ export async function scanAll(): Promise<void> {
   } catch {
     useApp.getState().set({ engineSync: 'error' });
   } finally {
-    scanning = false;
+    if (gen === scanGen) scanning = false;
   }
 }
 
@@ -413,7 +429,14 @@ export function startEngine(): void {
   void scanAll().then(scheduleNext, scheduleNext);
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
   // Stale watchdog: engine data older than 2× the refresh interval (+5s grace).
+  // It also restarts the loop if a scan never settles: the next scan is only
+  // scheduled once the current one finishes, so one that hangs would leave
+  // the app at SYNCING forever (the per-row timeouts should prevent that;
+  // this is the backstop).
   staleTimer = setInterval(() => {
+    if (scanning && Date.now() - scanStartedAt > STUCK_SCAN_MS) {
+      void scanAll().then(scheduleNext, scheduleNext);
+    }
     const s = useApp.getState();
     if (s.engineSync === 'synced' && s.lastSyncAt > 0) {
       const limitMs = (Math.max(5, s.refresh || 15) * 2 + 5) * 1000;
