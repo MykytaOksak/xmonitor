@@ -9,6 +9,8 @@ import { defaultAlert, useApp } from '../state/store';
 import type { NetQuote } from './types';
 
 const CONCURRENCY = 4;
+/** X Layer markets whose USDC leg is quoted as USD₮0 (see resolveToken). */
+const XLAYER_USDT0_MARKETS = new Set(['USDG', 'USDe']);
 /**
  * Longest one network row may take, both legs and any re-ask included. A row
  * holds one of the CONCURRENCY slots while it runs, so a quote that never
@@ -138,12 +140,14 @@ function resolveToken(symbol: string, netId: NetworkId, pair: PairConfig): Resol
       return { dep, toActual: (n) => n * rate, toNominal: (a) => a / rate };
     }
   }
-  // X Layer routes USDG through USD₮0: the USDG/USD₮0 pool is ~5x the USDG/USDC
-  // one (3.7M + 1.6M vs 312k + 691k), so quote that and convert by the live
-  // Binance rate to keep prices in USDC terms. Scoped to the USDG market on
-  // purpose — GOOGLx and QQQx genuinely trade against USDC on X Layer, and
-  // substituting their quote leg would move them to the wrong market.
-  if (netId === 'xlayer' && symbol === 'USDC' && (pair.t0 === 'USDG' || pair.t1 === 'USDG')) {
+  // X Layer routes USDG and USDe through USD₮0, where their markets are: the
+  // USDG/USD₮0 pool is ~5x the USDG/USDC one (3.7M + 1.6M vs 312k + 691k),
+  // and USDe has no USDC pool at all, only a Uniswap v4 one against USD₮0.
+  // Quote that and convert by the live Binance rate to keep prices in USDC
+  // terms. Scoped to these markets on purpose — GOOGLx and QQQx genuinely
+  // trade against USDC on X Layer, and substituting their quote leg would
+  // move them to the wrong market.
+  if (netId === 'xlayer' && symbol === 'USDC' && XLAYER_USDT0_MARKETS.has(pair.t0)) {
     const dep = tokenOn('USDT', 'xlayer');
     if (dep) {
       const rate = usdcUsdtRate(); // USDT per USDC

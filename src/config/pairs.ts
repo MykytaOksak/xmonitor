@@ -43,7 +43,7 @@ const P = (
 /** Full pair/network matrix from the spec. */
 export const PAIRS: PairConfig[] = [
   P('sUSDe', 'USDC', ['ethereum', 'arbitrum', 'mantle', 'monad', 'hyperevm', 'plasma']),
-  P('USDe', 'USDC', ['bybitCex', 'ethereum', 'mantle', 'monad', 'hyperevm', 'plasma', 'solana']),
+  P('USDe', 'USDC', ['bybitCex', 'ethereum', 'mantle', 'monad', 'hyperevm', 'plasma', 'solana', 'xlayer']),
   // ETH-denominated pairs: notional is in WETH, so ~15 WETH ≈ $50k
   // (matches the 50k default for $ pairs without exceeding pool depth).
   P('wstETH', 'WETH', ['ethereum', 'katana', 'plasma', 'monad'], { unit: 'ETH', defaultNotional: 15 }),

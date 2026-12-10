@@ -1,5 +1,6 @@
 import { NETWORKS, type Network, type QuoteRoute } from '../config/networks';
 import { tokenOn, type TokenDeployment } from '../config/tokens';
+import { decodeFunctionResult, encodeFunctionData, parseAbi } from 'viem';
 import { sleep, withTimeout } from './timers';
 import { quoteUniV3Pool, quoteUniV3PoolAt } from './univ3pool';
 
@@ -823,8 +824,64 @@ const xlayerHubs = (): { address: string; symbol: string }[] => {
   return out;
 };
 
+// Markets that live in Uniswap v4 rather than v3. v4 keeps every pool in one
+// PoolManager keyed by (currencies, fee, tickSpacing, hooks), so there is no
+// factory lookup: the key is configured here and priced by the v4 Quoter.
+// Keys were read from swaps through the PoolManager and its PositionManager.
+const XLAYER_V4_QUOTER = '0x8928074ca1b241d8ec02815881c1af11e8bc5219';
+const XLAYER_V4_POOLS: { currency0: string; currency1: string; fee: number; tickSpacing: number; hooks: string }[] = [
+  // USDe / USD₮0, 0.0009% fee. USDe's only market on X Layer: its v3 USD₮0
+  // pool is empty and it has no USDC or USDG pool.
+  {
+    currency0: '0x5d3a1Ff2b6BAb83b63cd9AD0787074081a52ef34',
+    currency1: '0x779Ded0c9e1022225f8E0630b35a9b54bE713736',
+    fee: 9,
+    tickSpacing: 1,
+    hooks: '0x0000000000000000000000000000000000000000',
+  },
+];
+const V4_QUOTER_ABI = parseAbi([
+  'function quoteExactInputSingle(((address currency0,address currency1,uint24 fee,int24 tickSpacing,address hooks) poolKey,bool zeroForOne,uint128 exactAmount,bytes hookData) params) returns (uint256 amountOut, uint256 gasEstimate)',
+]);
+
+async function xlayerV4Quote(
+  key: (typeof XLAYER_V4_POOLS)[number],
+  tokenIn: string,
+  amountInRaw: bigint,
+): Promise<bigint> {
+  const data = encodeFunctionData({
+    abi: V4_QUOTER_ABI,
+    functionName: 'quoteExactInputSingle',
+    args: [
+      {
+        poolKey: key as any,
+        zeroForOne: sameAddr(tokenIn, key.currency0),
+        exactAmount: amountInRaw,
+        hookData: '0x',
+      },
+    ],
+  });
+  const j = await jpost('xlayerRpc', BASE.xlayerRpc, {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'eth_call',
+    params: [{ to: XLAYER_V4_QUOTER, data }, 'latest'],
+  });
+  if (j.error) throw new Error(`x layer v4 quote: ${j.error.message}`);
+  const [amountOut] = decodeFunctionResult({ abi: V4_QUOTER_ABI, functionName: 'quoteExactInputSingle', data: j.result });
+  if (amountOut <= 0n) throw new Error('x layer v4 quote: empty');
+  return amountOut;
+}
+
 const xlayerUniV3: Provider = async ({ tokenIn, tokenOut, amountInHuman }) => {
   const amountInRaw = BigInt(toRaw(amountInHuman, tokenIn.decimals));
+  const v4 = XLAYER_V4_POOLS.find(
+    (k) => poolKey(k.currency0, k.currency1) === poolKey(tokenIn.address, tokenOut.address),
+  );
+  if (v4) {
+    const out = await xlayerV4Quote(v4, tokenIn.address, amountInRaw);
+    return { outHuman: fromRaw(out, tokenOut.decimals), router: 'Uniswap v4' };
+  }
   const { amountOutRaw, via } = await quoteUniV3Pool(
     BASE.xlayerRpc,
     XLAYER_UNIV3_FACTORY,

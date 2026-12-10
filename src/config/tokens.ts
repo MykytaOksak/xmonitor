@@ -100,6 +100,9 @@ export const TOKENS: TokenMap = {
     hyperevm: T('0x5d3a1Ff2b6BAb83b63cd9AD0787074081a52ef34', 18, false),
     plasma: T('0x5d3a1Ff2b6BAb83b63cd9AD0787074081a52ef34', 18),
     monad: T('0x5d3a1Ff2b6BAb83b63cd9AD0787074081a52ef34', 18), // Ethena OFT, same address
+    // Verified on-chain: symbol USDe, 18 dp. Trades in a Uniswap v4 pool
+    // against USD₮0 (see XLAYER_V4_POOLS in providers.ts).
+    xlayer: T('0x5d3a1Ff2b6BAb83b63cd9AD0787074081a52ef34', 18),
     solana: T('DEkqHyPN7GMRJ5cArtQFAWefqbZb33Hyf6s5iCwjEonT', 9, false),
     bybitCex: T('USDE', 8), // exchange currency code, not an address
   },
