@@ -711,6 +711,45 @@ async function reUsdCall(rpc: 'ethRpc' | 'baseRpc', to: string, data: string): P
   return j.result as string;
 }
 
+const SEL_INSTANT_REDEMPTION = '0x474fce9b'; // instantRedemption()
+const SEL_REDEMPTION_STATUS = '0x378f9472'; // getRedemptionStatus(address)
+
+/**
+ * Why the gateway's preview came back empty. The instant module returns zeros
+ * for an unapproved wallet, a size outside its $ range, or a spent daily
+ * limit; its sUSDe balance is not one of the checks. Daily limits count UTC
+ * days, so they reopen at 00:00 UTC.
+ */
+async function reUsdRedeemBlocker(rpc: 'ethRpc' | 'baseRpc', gateway: string, shares: bigint): Promise<string> {
+  const fallback = 'reusd redeem: instant redemption unavailable';
+  try {
+    const mod = await reUsdCall(rpc, gateway, SEL_INSTANT_REDEMPTION);
+    if (!mod || mod.length < 66) return fallback;
+    const res = await reUsdCall(
+      rpc, '0x' + mod.slice(26, 66),
+      SEL_REDEMPTION_STATUS + addrWord(REUSD_PREVIEW_WALLETS[0]),
+    );
+    // (kycApproved, remainingDaily, remainingUser, minWad, maxWad, feeBps)
+    if (!res || res.length < 322) return fallback;
+    const w = (i: number) => BigInt('0x' + res.slice(2 + i * 64, 66 + i * 64));
+    if (w(0) === 0n) return 'reusd redeem: preview wallet is no longer KYC-approved';
+    const daily = w(1);
+    const user = w(2);
+    const fmt = (v: bigint) => Math.floor(fromRaw(v, 18)).toLocaleString('en-US');
+    // Payout is in sUSDe, worth more than reUSD, so the shares are an upper
+    // bound on what the limits have to cover.
+    if (daily < shares) {
+      return daily < 10n ** 18n
+        ? 'reusd redeem: daily instant limit used up, resets 00:00 UTC'
+        : `reusd redeem: only ${fmt(daily)} sUSDe of today's instant limit left, resets 00:00 UTC`;
+    }
+    if (user < shares) return `reusd redeem: per-wallet daily limit has ${fmt(user)} sUSDe left, resets 00:00 UTC`;
+    return `reusd redeem: size outside the $${fmt(w(3))}–$${fmt(w(4))} instant range`;
+  } catch {
+    return fallback;
+  }
+}
+
 const reUsdMintRedeem: Provider = async ({ net, tokenIn, tokenOut, amountInHuman, onchainOnly }) => {
   if (net.id !== 'ethereumMint' && net.id !== 'baseMint') throw new Error('reusd mint/redeem: unsupported network');
   const { rpc, vault, gateway } = REUSD_VENUES[net.id];
@@ -750,7 +789,7 @@ const reUsdMintRedeem: Provider = async ({ net, tokenIn, tokenOut, amountInHuman
       payout = BigInt('0x' + res.slice(130, 194));
       if (payout > 0n) break;
     }
-    if (payout === 0n) throw new Error('reusd redeem: instant redemption unavailable');
+    if (payout === 0n) throw new Error(await reUsdRedeemBlocker(rpc, gateway, shares));
     // Base pays out Base sUSDe; it is valued at Ethereum's sUSDe/USDC rate.
     const swap = await quote({
       net: NETWORKS.ethereum, tokenIn: ethSusde, tokenOut: ethUsdc,
