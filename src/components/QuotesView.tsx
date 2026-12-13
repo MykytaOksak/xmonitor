@@ -47,11 +47,13 @@ function opportunityTag(best: BestRoute): string {
   const buyActions: Partial<Record<NetworkId, string>> = {
     avalancheMint: 'MINT',
     ethereumMint: 'MINT',
+    baseMint: 'MINT',
     fluentStake: 'STAKE',
   };
   const sellActions: Partial<Record<NetworkId, string>> = {
     avalancheMint: 'REDEEM',
     ethereumMint: 'REDEEM',
+    baseMint: 'REDEEM',
     fluentStake: 'UNSTAKE',
   };
   const buyAction = buyActions[best.buyNet];
@@ -65,6 +67,7 @@ function netRouteSuffix(id: NetworkId): string | undefined {
   const suffixes: Partial<Record<NetworkId, string>> = {
     avalancheMint: 'mint/redeem',
     ethereumMint: 'mint/redeem',
+    baseMint: 'mint/redeem',
     fluentStake: 'stake/unstake',
   };
   return suffixes[id];

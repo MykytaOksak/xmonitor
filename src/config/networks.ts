@@ -7,6 +7,7 @@ export type NetworkId =
   | 'avalanche'
   | 'avalancheMint'
   | 'ethereumMint'
+  | 'baseMint'
   | 'arc'
   | 'mantle'
   | 'katana'
@@ -36,8 +37,7 @@ export type NetworkId =
 //  enso             — Enso, Ink (needs ENSO_KEY, attached server-side)
 //  jupiter          — Jupiter Ultra with Lite fallback, Solana
 //  avalanche-savusd-mintredeem — Avalanche savUSD direct mint/redeem preview
-//  reusd-mintredeem — re.xyz reUSD mint from / instant redeem to sUSDe, with
-//                     the sUSDe/USDC leg quoted on Ethereum
+//  reusd-mintredeem — re.xyz reUSD mint and instant redeem on Ethereum and Base
 //  fluent-susdnr-stakeunstake — Fluent sUSDnr/USDnr Nerona stake/unstake preview
 //  oku-flowstream  — OKU Flowstream, special Monad savUSD/USDC route
 export type QuoteRoute =
@@ -115,6 +115,11 @@ export const NETWORKS: Record<NetworkId, Network> = {
     id: 'avalancheMint', name: 'Avalanche', mono: 'AV', color: '#C94F4F', kind: 'evm',
     chainId: 43114,
     routes: ['avalanche-savusd-mintredeem'],
+  },
+  baseMint: {
+    id: 'baseMint', name: 'Base', mono: 'B', color: '#3358D0', kind: 'evm',
+    chainId: 8453,
+    routes: ['reusd-mintredeem'],
   },
   ethereumMint: {
     id: 'ethereumMint', name: 'Ethereum', mono: 'Ξ', color: '#6E79D6', kind: 'evm',

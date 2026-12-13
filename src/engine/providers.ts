@@ -18,6 +18,7 @@ const BASE = {
   jupLite: '/px/jup-lite',
   avalancheRpc: '/px/avax-rpc',
   ethRpc: '/px/eth',
+  baseRpc: '/px/base',
   fluentRpc: '/px/fluent',
   xlayerRpc: '/px/xlayer',
   okx: '/px/okx',
@@ -68,6 +69,7 @@ type RateBucket =
   | 'jupiter'
   | 'avalancheRpc'
   | 'ethRpc'
+  | 'baseRpc'
   | 'fluent'
   | 'xlayerRpc'
   | 'okxCex'
@@ -91,6 +93,7 @@ const RATE_LIMITS: Record<RateBucket, { minDelayMs: number; maxRetries: number }
   jupiter: { minDelayMs: 300, maxRetries: 2 },
   avalancheRpc: { minDelayMs: 350, maxRetries: 1 },
   ethRpc: { minDelayMs: 250, maxRetries: 1 },
+  baseRpc: { minDelayMs: 250, maxRetries: 1 },
   fluent: { minDelayMs: 350, maxRetries: 1 },
   xlayerRpc: { minDelayMs: 250, maxRetries: 1 },
   inkRpc: { minDelayMs: 250, maxRetries: 1 },
@@ -113,6 +116,7 @@ const rateState: Record<RateBucket, { nextAt: number; tail: Promise<void> }> = {
   jupiter: { nextAt: 0, tail: Promise.resolve() },
   avalancheRpc: { nextAt: 0, tail: Promise.resolve() },
   ethRpc: { nextAt: 0, tail: Promise.resolve() },
+  baseRpc: { nextAt: 0, tail: Promise.resolve() },
   fluent: { nextAt: 0, tail: Promise.resolve() },
   xlayerRpc: { nextAt: 0, tail: Promise.resolve() },
   inkRpc: { nextAt: 0, tail: Promise.resolve() },
@@ -668,15 +672,22 @@ const avalancheSavUsdMintRedeem: Provider = async ({ net, tokenIn, tokenOut, amo
   throw new Error('savusd mint/redeem: unsupported pair');
 };
 
-// ——— Ethereum reUSD — re.xyz mint from / instant redeem to sUSDe ———
-// The venue the re.xyz app's Mint/Redeem tab trades against. Minting takes
-// sUSDe into the deposit vault; instant redemption pays sUSDe back out of the
-// redemption gateway, less its fee. The pair is priced in USDC, so the other
-// end of each trade is an Ethereum sUSDe/USDC swap through the usual routes.
-const REUSD_VAULT = '0x4691C475bE804Fa85f91c2D6D0aDf03114de3093';
-const REUSD_GATEWAY = '0x8aEb9453EF22Cb38abC7a3Af9c208F65C1BfE31e';
-const ETH_REUSD = '0x5086bf358635B81D8C47C66d1C8b9E567Db70c72';
-const ETH_USDC = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
+// ——— re.xyz reUSD — https://docs.re.xyz/products/smart-contracts ———
+// Base accepts USDC directly, Ethereum takes sUSDe. Both gateways pay sUSDe.
+// Every sUSDe/USDC leg is priced on Ethereum, where sUSDe is liquid: Base
+// sUSDe is the same asset bridged, and its pools there are too thin to quote.
+const REUSD_VENUES = {
+  ethereumMint: {
+    rpc: 'ethRpc',
+    vault: '0x4691C475bE804Fa85f91c2D6D0aDf03114de3093',
+    gateway: '0x8aEb9453EF22Cb38abC7a3Af9c208F65C1BfE31e',
+  },
+  baseMint: {
+    rpc: 'baseRpc',
+    vault: '0xD75Ea2fd3D00399df7b7241AB7A189085aB2eDE9',
+    gateway: '0x380b62FB2a436bC304B02950A73c6970Bb9F15e7',
+  },
+} as const;
 const SEL_REUSD_PREVIEW_DEPOSIT = '0xb8f82b26'; // previewDeposit(address,uint256)
 const SEL_PREVIEW_INSTANT_REDEMPTION = '0x4f55a229'; // previewInstantRedemption(address,uint256)
 // The gateway previews a redemption only for a KYC-approved wallet and
@@ -689,45 +700,48 @@ const REUSD_PREVIEW_WALLETS = [
   '0x1fab89243406ac35feae6a037c01435297595cc0',
 ];
 
-async function ethEthCall(to: string, data: string): Promise<string> {
-  const j = await jpost('ethRpc', BASE.ethRpc, {
+async function reUsdCall(rpc: 'ethRpc' | 'baseRpc', to: string, data: string): Promise<string> {
+  const j = await jpost(rpc, BASE[rpc], {
     jsonrpc: '2.0',
     id: 1,
     method: 'eth_call',
     params: [{ to, data }, 'latest'],
   });
-  if (j.error) throw new Error(`ethereum rpc: ${j.error.message}`);
+  if (j.error) throw new Error(`${rpc}: ${j.error.message}`);
   return j.result as string;
 }
 
-/** The sUSDe/USDC leg, on Ethereum's own routes. */
-const ethSwap = (tokenIn: TokenDeployment, tokenOut: TokenDeployment, amountInHuman: number) =>
-  quote({ net: NETWORKS.ethereum, tokenIn, tokenOut, amountInHuman });
+const reUsdMintRedeem: Provider = async ({ net, tokenIn, tokenOut, amountInHuman, onchainOnly }) => {
+  if (net.id !== 'ethereumMint' && net.id !== 'baseMint') throw new Error('reusd mint/redeem: unsupported network');
+  const { rpc, vault, gateway } = REUSD_VENUES[net.id];
+  const usdc = tokenOn('USDC', net.id);
+  const reusd = tokenOn('reUSD', net.id);
+  const ethSusde = tokenOn('sUSDe', 'ethereum');
+  const ethUsdc = tokenOn('USDC', 'ethereum');
+  if (!usdc || !reusd || !ethSusde || !ethUsdc) throw new Error(`reusd mint/redeem: missing token on ${net.id}`);
 
-const reUsdMintRedeem: Provider = async ({ net, tokenIn, tokenOut, amountInHuman }) => {
-  if (net.id !== 'ethereumMint') throw new Error('reusd mint/redeem: unsupported network');
-  const susde = tokenOn('sUSDe', 'ethereum');
-  if (!susde) throw new Error('reusd mint/redeem: no sUSDe on ethereum');
-
-  if (sameAddr(tokenIn.address, ETH_USDC) && sameAddr(tokenOut.address, ETH_REUSD)) {
-    const swap = await ethSwap(tokenIn, susde, amountInHuman);
-    const amount = BigInt(toRaw(swap.outHuman, susde.decimals));
-    const res = await ethEthCall(
-      REUSD_VAULT,
-      SEL_REUSD_PREVIEW_DEPOSIT + addrWord(susde.address) + word(amount),
+  if (sameAddr(tokenIn.address, usdc.address) && sameAddr(tokenOut.address, reusd.address)) {
+    const swap = net.id === 'ethereumMint'
+      ? await quote({ net: NETWORKS.ethereum, tokenIn: ethUsdc, tokenOut: ethSusde, amountInHuman, onchainOnly })
+      : null;
+    const deposit = swap ? ethSusde : usdc;
+    const amount = BigInt(toRaw(swap?.outHuman ?? amountInHuman, deposit.decimals));
+    const res = await reUsdCall(
+      rpc, vault,
+      SEL_REUSD_PREVIEW_DEPOSIT + addrWord(deposit.address) + word(amount),
     );
     // (shares, depositFees, isAllowed, errorMessage)
     if (!res || res.length < 194) throw new Error('reusd mint: empty preview');
     if (BigInt('0x' + res.slice(130, 194)) === 0n) throw new Error('reusd mint: deposits not allowed');
-    return { outHuman: parseReturnAmount(res, tokenOut.decimals), router: `Mint/Redeem · ${swap.router}` };
+    return { outHuman: parseReturnAmount(res, tokenOut.decimals), router: swap ? `Mint/Redeem · ${swap.router}` : 'Mint/Redeem' };
   }
 
-  if (sameAddr(tokenIn.address, ETH_REUSD) && sameAddr(tokenOut.address, ETH_USDC)) {
+  if (sameAddr(tokenIn.address, reusd.address) && sameAddr(tokenOut.address, usdc.address)) {
     const shares = BigInt(toRaw(amountInHuman, tokenIn.decimals));
     let payout = 0n;
     for (const wallet of REUSD_PREVIEW_WALLETS) {
-      const res = await ethEthCall(
-        REUSD_GATEWAY,
+      const res = await reUsdCall(
+        rpc, gateway,
         SEL_PREVIEW_INSTANT_REDEMPTION + addrWord(wallet) + word(shares),
       );
       // (grossPayout, fee, netPayout, available)
@@ -737,7 +751,11 @@ const reUsdMintRedeem: Provider = async ({ net, tokenIn, tokenOut, amountInHuman
       if (payout > 0n) break;
     }
     if (payout === 0n) throw new Error('reusd redeem: instant redemption unavailable');
-    const swap = await ethSwap(susde, tokenOut, fromRaw(payout, susde.decimals));
+    // Base pays out Base sUSDe; it is valued at Ethereum's sUSDe/USDC rate.
+    const swap = await quote({
+      net: NETWORKS.ethereum, tokenIn: ethSusde, tokenOut: ethUsdc,
+      amountInHuman: fromRaw(payout, ethSusde.decimals), onchainOnly,
+    });
     return { outHuman: swap.outHuman, router: `Mint/Redeem · ${swap.router}` };
   }
 

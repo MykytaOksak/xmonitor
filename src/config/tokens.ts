@@ -47,6 +47,7 @@ export const TOKENS: TokenMap = {
     bnb: T('0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d', 18), // BSC USDC is 18 decimals
     avalanche: T('0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', 6),
     avalancheMint: T('0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', 6),
+    baseMint: T('0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', 6),
     ethereumMint: T('0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', 6),
     mantle: T('0x09Bc4E0D864854c6aFB6eB9A9cdF58aC190D0dF9', 6),
     solana: T('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 6),
@@ -219,6 +220,7 @@ export const TOKENS: TokenMap = {
     plasma: T('0x7230a9D42D622E18FDf7207041EcA18465F9F1bE', 18),
   },
   reUSD: {
+    baseMint: T('0x7D214438D0F27AfCcC23B3d1e1a53906aCE5CFEa', 18),
     ethereum: T('0x5086bf358635B81D8C47C66d1C8b9E567Db70c72', 18),
     ethereumMint: T('0x5086bf358635B81D8C47C66d1C8b9E567Db70c72', 18),
     arbitrum: T('0x76cE01F0Ef25AA66cC5F1E546a005e4A63B25609', 18),
