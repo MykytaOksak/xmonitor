@@ -157,6 +157,9 @@ export const TOKENS: TokenMap = {
     ink: T('0xe343167631d89B6Ffc58B88d6b7fB0228795491D', 6), // verified on-chain via the Ink pool
     solana: T('2u1tszSeqZ3qBWF3uNGPFc8TzMk2tdiwknnRMWGWjGWH', 6), // Global Dollar, verified on-chain
     xlayer: T('0x4ae46a509f6b1d9056937ba4500cb143933d2dc8', 6),
+    // Bybit lists USDG against USDT only (USDGUSDT); the USDC leg is
+    // substituted and converted at the live rate, as for USDe.
+    bybitCex: T('USDG', 6), // exchange currency code, not an address
     // OKX prices XSPY against USDT; on the CEX the "address" is the OKX
     // currency code, not an on-chain address.
     okxCex: T('USDT', 6),

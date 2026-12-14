@@ -63,7 +63,7 @@ export const PAIRS: PairConfig[] = [
   P('apxUSD', 'USDC', ['ethereum', 'base', 'bnb', 'solana'], { defaultNotional: 10_000 }),
   P('msUSD', 'USDC', ['ethereum', 'optimism', 'base', 'plasma']),
   P('msETH', 'WETH', ['ethereum', 'optimism', 'base', 'plasma'], { unit: 'ETH', defaultNotional: 15 }),
-  P('USDG', 'USDC', ['ethereum', 'arbitrum', 'ink', 'solana', 'xlayer']),
+  P('USDG', 'USDC', ['bybitCex', 'ethereum', 'arbitrum', 'ink', 'solana', 'xlayer']),
   P('reUSD', 'USDC', ['ethereum', 'ethereumMint', 'baseMint', 'arbitrum', 'solana'], { note: '+mint/redeem' }),
   P('frxUSD', 'USDC', ['ethereum']),
   P('USDGO', 'USDC', ['solana']),
