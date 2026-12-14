@@ -712,6 +712,35 @@ async function reUsdCall(rpc: 'ethRpc' | 'baseRpc', to: string, data: string): P
 }
 
 const SEL_INSTANT_REDEMPTION = '0x474fce9b'; // instantRedemption()
+const SEL_IR_VAULT = '0xfbfa77cf'; // vault()
+const SEL_IR_PAYOUT_REGISTRY = '0xbcd07d95'; // payoutTokenRegistry()
+const SEL_ACTIVE_PAYOUT_TOKEN = '0x491beb95'; // activePayoutToken()
+const SEL_VAULT_AVAILABLE = '0xa0821be3'; // availableBalance(address)
+
+// Where each gateway's instant redemptions are paid from. The addresses are
+// admin-settable, so they are re-read now and then rather than hard-coded.
+const REUSD_VAULT_TTL_MS = 10 * 60_000;
+const reUsdVaultCache = new Map<string, { at: number; vault: string; token: string }>();
+
+/** sUSDe the gateway's redemption vault can pay out right now (raw, 18 dp). */
+async function reUsdVaultReserves(rpc: 'ethRpc' | 'baseRpc', gateway: string): Promise<bigint> {
+  const asAddr = (r: string) => {
+    if (!r || r.length < 66) throw new Error('reusd redeem: unreadable redemption vault');
+    return '0x' + r.slice(26, 66);
+  };
+  let hit = reUsdVaultCache.get(gateway);
+  if (!hit || Date.now() - hit.at > REUSD_VAULT_TTL_MS) {
+    const mod = asAddr(await reUsdCall(rpc, gateway, SEL_INSTANT_REDEMPTION));
+    const vault = asAddr(await reUsdCall(rpc, mod, SEL_IR_VAULT));
+    const registry = asAddr(await reUsdCall(rpc, mod, SEL_IR_PAYOUT_REGISTRY));
+    const token = asAddr(await reUsdCall(rpc, registry, SEL_ACTIVE_PAYOUT_TOKEN));
+    hit = { at: Date.now(), vault, token };
+    reUsdVaultCache.set(gateway, hit);
+  }
+  const res = await reUsdCall(rpc, hit.vault, SEL_VAULT_AVAILABLE + addrWord(hit.token));
+  if (!res || res.length < 66) throw new Error('reusd redeem: unreadable redemption vault');
+  return BigInt(res.slice(0, 66));
+}
 const SEL_REDEMPTION_STATUS = '0x378f9472'; // getRedemptionStatus(address)
 
 /**
@@ -739,7 +768,8 @@ async function reUsdRedeemBlocker(rpc: 'ethRpc' | 'baseRpc', gateway: string, sh
     // Payout is in sUSDe, worth more than reUSD, so the shares are an upper
     // bound on what the limits have to cover.
     if (daily < shares) {
-      return daily < 10n ** 18n
+      // Under 10 sUSDe is below the module's $10 minimum, so nothing fits.
+      return daily < 10n * 10n ** 18n
         ? 'reusd redeem: daily instant limit used up, resets 00:00 UTC'
         : `reusd redeem: only ${fmt(daily)} sUSDe of today's instant limit left, resets 00:00 UTC`;
     }
@@ -778,6 +808,7 @@ const reUsdMintRedeem: Provider = async ({ net, tokenIn, tokenOut, amountInHuman
   if (sameAddr(tokenIn.address, reusd.address) && sameAddr(tokenOut.address, usdc.address)) {
     const shares = BigInt(toRaw(amountInHuman, tokenIn.decimals));
     let payout = 0n;
+    let gross = 0n;
     for (const wallet of REUSD_PREVIEW_WALLETS) {
       const res = await reUsdCall(
         rpc, gateway,
@@ -787,9 +818,17 @@ const reUsdMintRedeem: Provider = async ({ net, tokenIn, tokenOut, amountInHuman
       if (!res || res.length < 258) continue;
       if (BigInt('0x' + res.slice(194, 258)) === 0n) continue;
       payout = BigInt('0x' + res.slice(130, 194));
+      gross = BigInt('0x' + res.slice(2, 66));
       if (payout > 0n) break;
     }
     if (payout === 0n) throw new Error(await reUsdRedeemBlocker(rpc, gateway, shares));
+    // The preview ignores reserves, but the payout and fee are both withdrawn
+    // from the redemption vault, which reverts when it holds less than that.
+    const reserves = await reUsdVaultReserves(rpc, gateway);
+    if (reserves < gross) {
+      const fmt = (v: bigint) => fromRaw(v, 18).toLocaleString('en-US', { maximumFractionDigits: 2 });
+      throw new Error(`reusd redeem: redemption vault holds only ${fmt(reserves)} sUSDe, needs ${fmt(gross)}`);
+    }
     // Base pays out Base sUSDe; it is valued at Ethereum's sUSDe/USDC rate.
     const swap = await quote({
       net: NETWORKS.ethereum, tokenIn: ethSusde, tokenOut: ethUsdc,
