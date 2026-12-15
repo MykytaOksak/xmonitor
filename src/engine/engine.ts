@@ -309,6 +309,10 @@ function notionalFor(pairId: string): number {
  * prices) instead of fetched: the newer scan quotes them again anyway, and
  * running both would queue a second copy of every row behind the first.
  */
+/** Rows being quoted right now, as "pair@network", for freeze reports. */
+const inFlight = new Set<string>();
+export const engineActivity = (): string => [...inFlight].join(', ');
+
 async function scanPair(pair: PairConfig, gen?: number): Promise<boolean> {
   const s = useApp.getState();
   if (s.disabledPairs[pair.id]) return false;
@@ -330,12 +334,16 @@ async function scanPair(pair: PairConfig, gen?: number): Promise<boolean> {
       limit(async (): Promise<NetQuote | null> => {
         if (gen != null && gen !== scanGen) return null;
         useApp.getState().setRefreshing(pair.id, n, true);
-        const row = await withTimeout(fetchNetQuote(pair, n, notional), NET_TIMEOUT_MS, 'quote').catch(
-          (e): NetQuote => ({
-            netId: n, buy: null, sell: null, router: '—', status: 'error', at: Date.now(),
-            err: e instanceof Error ? e.message : String(e),
-          }),
-        );
+        const key = `${pair.id}@${n}`;
+        inFlight.add(key);
+        const row = await withTimeout(fetchNetQuote(pair, n, notional), NET_TIMEOUT_MS, 'quote')
+          .catch(
+            (e): NetQuote => ({
+              netId: n, buy: null, sell: null, router: '—', status: 'error', at: Date.now(),
+              err: e instanceof Error ? e.message : String(e),
+            }),
+          )
+          .finally(() => inFlight.delete(key));
         useApp.getState().updateRow(pair.id, row);
         if (gen === scanGen) lastProgressAt = Date.now();
         return row;

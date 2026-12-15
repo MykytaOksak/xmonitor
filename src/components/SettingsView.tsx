@@ -215,7 +215,7 @@ function Diagnostics() {
         )}
       </div>
       {crashes.length === 0 ? (
-        <span style={{ ...sans(11), color: C.body }}>No crashes or stalled scans recorded in this browser.</span>
+        <span style={{ ...sans(11), color: C.body }}>No crashes, freezes or failed scans recorded in this browser.</span>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           {recent.slice(0, 8).map((c) => (
