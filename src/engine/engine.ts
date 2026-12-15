@@ -303,7 +303,13 @@ function notionalFor(pairId: string): number {
   return s.amounts[pairId] ?? pairById(pairId).defaultNotional;
 }
 
-async function scanPair(pair: PairConfig): Promise<boolean> {
+/**
+ * `gen` is the scan this pair belongs to. When a newer scan has replaced it,
+ * rows still waiting for a concurrency slot are skipped (keeping their last
+ * prices) instead of fetched: the newer scan quotes them again anyway, and
+ * running both would queue a second copy of every row behind the first.
+ */
+async function scanPair(pair: PairConfig, gen?: number): Promise<boolean> {
   const s = useApp.getState();
   if (s.disabledPairs[pair.id]) return false;
   const nets = pair.networks.filter((n) => !s.disabledNets[`${pair.id}:${n}`]);
@@ -321,7 +327,8 @@ async function scanPair(pair: PairConfig): Promise<boolean> {
   // rows update live one-by-one instead of all-at-once at the end.
   const rows = await Promise.all(
     nets.map((n) =>
-      limit(async () => {
+      limit(async (): Promise<NetQuote | null> => {
+        if (gen != null && gen !== scanGen) return null;
         useApp.getState().setRefreshing(pair.id, n, true);
         const row = await withTimeout(fetchNetQuote(pair, n, notional), NET_TIMEOUT_MS, 'quote').catch(
           (e): NetQuote => ({
@@ -330,12 +337,13 @@ async function scanPair(pair: PairConfig): Promise<boolean> {
           }),
         );
         useApp.getState().updateRow(pair.id, row);
+        if (gen === scanGen) lastProgressAt = Date.now();
         return row;
       }),
     ),
   );
   useApp.getState().finishPair(pair.id);
-  return rows.some((r) => r.status === 'live');
+  return rows.some((r) => r?.status === 'live');
 }
 
 // ——— end-of-cycle hook ———
@@ -348,25 +356,93 @@ export function onScanCycle(fn: () => void): () => void {
   return () => cycleListeners.delete(fn);
 }
 
+// ——— engine trouble reports ———
+// The browser records these in Settings → Diagnostics, the server logs them,
+// so a scan that stops producing quotes leaves a reason behind.
+const troubleListeners = new Set<(message: string) => void>();
+export function onEngineTrouble(fn: (message: string) => void): () => void {
+  troubleListeners.add(fn);
+  return () => troubleListeners.delete(fn);
+}
+function reportTrouble(message: string): void {
+  for (const fn of troubleListeners) {
+    try {
+      fn(message);
+    } catch {
+      /* reporting must not break the scan loop */
+    }
+  }
+}
+
+/**
+ * Rows of the scanned pairs that are live, out of all of them, and the most
+ * common errors among the rest, e.g. "80× kyber: HTTP 429".
+ */
+function scanHealth(pairs: PairConfig[]): { live: number; total: number; errors: string } {
+  const s = useApp.getState();
+  const counts = new Map<string, number>();
+  let live = 0;
+  let total = 0;
+  for (const pair of pairs) {
+    for (const n of pair.networks) {
+      if (s.disabledNets[`${pair.id}:${n}`]) continue;
+      const row = s.snapshots[pair.id]?.rows[n];
+      total++;
+      if (row?.status === 'live') live++;
+      if (row?.status !== 'error') continue;
+      const why = (row.err ?? 'unknown error').slice(0, 80);
+      counts.set(why, (counts.get(why) ?? 0) + 1);
+    }
+  }
+  const errors = [...counts]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([why, n]) => `${n}× ${why}`)
+    .join('; ');
+  return { live, total, errors };
+}
+/** Below this share of live rows a scan counts as failed and is reported. */
+const DEAD_SCAN_LIVE_SHARE = 0.1;
+
 // ——— scan loop ———
 let scanning = false;
 let scanStartedAt = 0;
+/** When the running scan last settled a row (or started). */
+let lastProgressAt = 0;
 /** Bumped by every scan, so a stuck scan that settles late can't clear a newer one's `scanning`. */
 let scanGen = 0;
-// If a scan has "run" longer than this it's presumed stuck (e.g. its fetches
-// froze with the tab), so a new scan is allowed through instead of being
-// blocked forever by the guard — this is what let the app hang on return.
-// A legitimate full scan of every pair takes tens of seconds, so keep this well
-// above that — it only exists to release a scan whose fetches never settled.
-const STUCK_SCAN_MS = 180_000;
+/** Whether the last finished scan counted as failed, so each outage is reported once. */
+let lastScanDead = false;
+// A full scan of every pair takes minutes (100+ rows through 4 slots and the
+// providers' rate limits), so a scan is judged by progress, not by how long it
+// has run: every row settles within NET_TIMEOUT_MS of starting, so while the
+// scan is healthy some row settles at least that often. One that has settled
+// nothing for this long has fetches or timers that froze with the tab, and a
+// new scan is let through. Judging by total time instead replaced healthy scans
+// that ran long, and each replacement queued a full second copy of every row
+// behind the first, so scans fell further behind until none ever finished.
+const STALL_MS = RATES_TIMEOUT_MS + NET_TIMEOUT_MS + 30_000;
+const stalled = (): boolean => scanning && Date.now() - lastProgressAt > STALL_MS;
+/** Last tick of the 1s watchdog: a long gap means the page itself was frozen or the computer slept. */
+let lastTickAt = 0;
 let cancelLoop: (() => void) | undefined;
 let staleTimer: ReturnType<typeof setInterval> | undefined;
 let started = false;
 
 export async function scanAll(): Promise<void> {
-  if (scanning && Date.now() - scanStartedAt < STUCK_SCAN_MS) return;
+  if (scanning) {
+    if (!stalled()) return;
+    // A scan cut off by sleep or a frozen tab is expected; only a scan that
+    // stopped while the page kept running says something is wrong.
+    const pageRan = Date.now() - lastTickAt < 10_000;
+    if (pageRan) reportTrouble(
+      `Quote scan settled nothing for ${Math.round((Date.now() - lastProgressAt) / 1000)}s ` +
+        `(started ${Math.round((Date.now() - scanStartedAt) / 1000)}s ago), restarted it`,
+    );
+  }
   scanning = true;
   scanStartedAt = Date.now();
+  lastProgressAt = Date.now();
   const gen = ++scanGen;
   const app = useApp.getState();
   app.set({ engineSync: 'syncing' });
@@ -378,11 +454,24 @@ export async function scanAll(): Promise<void> {
     } catch {
       /* keep last cached rate */
     }
+    lastProgressAt = Date.now();
     const activePairs = allPairs().filter((p) => !useApp.getState().disabledPairs[p.id]);
     // Never let one rejected pair reject the whole cycle (which would break the
     // reschedule chain and freeze the engine — see scheduleNext).
-    const liveFlags = await Promise.all(activePairs.map((p) => scanPair(p).catch(() => false)));
+    const liveFlags = await Promise.all(activePairs.map((p) => scanPair(p, gen).catch(() => false)));
+    // A newer scan replaced this one mid-way: its rows were skipped, so its
+    // result says nothing. The newer scan reports the state.
+    if (gen !== scanGen) return;
     const anyLive = liveFlags.some(Boolean);
+    const health = scanHealth(activePairs);
+    const dead = health.total > 0 && health.live < health.total * DEAD_SCAN_LIVE_SHARE;
+    if (dead && !lastScanDead) {
+      const secs = Math.round((Date.now() - scanStartedAt) / 1000);
+      reportTrouble(
+        `Only ${health.live} of ${health.total} quotes live (scan took ${secs}s): ${health.errors || 'no errors recorded'}`,
+      );
+    }
+    lastScanDead = dead;
     useApp.getState().set({
       engineSync: anyLive || activePairs.length === 0 ? 'synced' : 'error',
       lastSync: nowTime(),
@@ -438,7 +527,7 @@ export function startEngine(): void {
   // the app at SYNCING forever (the per-row timeouts should prevent that;
   // this is the backstop).
   staleTimer = setInterval(() => {
-    if (scanning && Date.now() - scanStartedAt > STUCK_SCAN_MS) {
+    if (stalled()) {
       void scanAll().then(scheduleNext, scheduleNext);
     }
     const s = useApp.getState();
@@ -446,6 +535,8 @@ export function startEngine(): void {
       const limitMs = (Math.max(5, s.refresh || 15) * 2 + 5) * 1000;
       if (Date.now() - s.lastSyncAt > limitMs) s.set({ engineSync: 'stale' });
     }
+    // Last, so a scan restarted above still sees the gap before this tick.
+    lastTickAt = Date.now();
   }, 1000);
 }
 

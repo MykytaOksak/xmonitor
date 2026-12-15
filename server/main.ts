@@ -4,7 +4,7 @@
 //
 //   npm run server        (reads .env.local; see .env.example)
 import './polyfill';
-import { onScanCycle, startEngine } from '../src/engine/engine';
+import { onEngineTrouble, onScanCycle, startEngine } from '../src/engine/engine';
 import { useApp } from '../src/state/store';
 import { evaluateAlerts } from './alerts';
 import { notify, startBot } from './bot';
@@ -16,6 +16,7 @@ const refresh = parseInt(process.env.SCAN_SECONDS ?? '', 10);
 if (refresh >= 5) useApp.setState({ refresh });
 
 initSettings();
+onEngineTrouble((message) => console.warn('[engine]', message));
 onScanCycle(() => {
   void evaluateAlerts().then((hits) => {
     for (const hit of hits) void notify(hit.kind, hit.text, hit.pairId);

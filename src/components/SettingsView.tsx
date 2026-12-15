@@ -171,7 +171,7 @@ export function SettingsView() {
   );
 }
 
-/** Runtime crashes caught by the error boundaries and global handlers. */
+/** Runtime crashes caught by the error boundaries and global handlers, plus quote scans that stalled or came back empty. */
 function Diagnostics() {
   const [crashes, setCrashes] = useState(readCrashes);
   const [copied, setCopied] = useState(false);
@@ -215,7 +215,7 @@ function Diagnostics() {
         )}
       </div>
       {crashes.length === 0 ? (
-        <span style={{ ...sans(11), color: C.body }}>No crashes recorded in this browser.</span>
+        <span style={{ ...sans(11), color: C.body }}>No crashes or stalled scans recorded in this browser.</span>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           {recent.slice(0, 8).map((c) => (

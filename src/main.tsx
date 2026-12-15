@@ -3,13 +3,17 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { installGlobalCrashLogging, installSessionWatch } from './crashlog';
+import { installGlobalCrashLogging, installSessionWatch, logCrash } from './crashlog';
+import { onEngineTrouble } from './engine/engine';
 import { installUpdateCheck } from './update';
 import './styles.css';
 
 installGlobalCrashLogging();
 installSessionWatch();
 installUpdateCheck();
+// A quote scan that stalls or comes back with nothing live leaves its reason
+// in Settings → Diagnostics, next to the crashes.
+onEngineTrouble((message) => logCrash({ scope: 'engine', message }));
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
