@@ -1170,45 +1170,59 @@ interface HydrationCtx {
   destroy: () => void;
 }
 let hydrationSdk: { ctx: Promise<HydrationCtx>; at: number } | null = null;
+
+/** One router and pool service, destroyed if anything fails once the pool service exists. */
+function buildHydrationCtx(): Promise<HydrationCtx> {
+  const build = (async (): Promise<HydrationCtx> => {
+    const [api, { EvmClient, CachingPoolService, TradeRouter }] = await Promise.all([
+      hydrationConnection(),
+      import('@galacticcouncil/sdk'),
+    ]);
+    // The pool service subscribes the moment it exists, so anything that
+    // fails after this point must destroy it.
+    const pool = new CachingPoolService(api, new EvmClient(api));
+    const destroy = () => void Promise.resolve(pool.destroy()).catch(() => {});
+    try {
+      return { router: new TradeRouter(pool), destroy };
+    } catch (e) {
+      destroy();
+      throw e;
+    }
+  })();
+  // A build that settles after the timeout is nobody's: destroy it.
+  return withTimeout(build, 40_000, 'hydration').catch((e) => {
+    void build.then((late) => late.destroy(), () => {});
+    throw e;
+  });
+}
+
+/**
+ * Stop an old context's subscriptions once its replacement has settled,
+ * whether or not that worked: the next quote builds again either way. A quote
+ * still running on the old one finishes from its own snapshot.
+ *
+ * Its own function on purpose: closures share their function's scope, so a
+ * cleanup written inside hydrationCtx kept `prev` alive through every later
+ * context's closures, chaining all of them (destroyed, but never freed).
+ */
+function retireHydrationCtx(old: Promise<HydrationCtx>, replacement: Promise<unknown>): void {
+  void replacement
+    .then(() => {}, () => {})
+    .then(() => old)
+    .then((o) => o.destroy())
+    .catch(() => {});
+}
+
 function hydrationCtx(): Promise<HydrationCtx> {
   const now = Date.now();
   if (!hydrationSdk || now - hydrationSdk.at > HYDRATION_CTX_MAX_AGE_MS) {
     const prev = hydrationSdk;
-    const build = (async (): Promise<HydrationCtx> => {
-      const [api, { EvmClient, CachingPoolService, TradeRouter }] = await Promise.all([
-        hydrationConnection(),
-        import('@galacticcouncil/sdk'),
-      ]);
-      // The pool service subscribes the moment it exists, so anything that
-      // fails after this point must destroy it.
-      const pool = new CachingPoolService(api, new EvmClient(api));
-      try {
-        return { router: new TradeRouter(pool), destroy: () => void Promise.resolve(pool.destroy()).catch(() => {}) };
-      } catch (e) {
-        void Promise.resolve(pool.destroy()).catch(() => {});
-        throw e;
-      }
-    })();
-    // A build that settles after the timeout below is nobody's: destroy it.
-    const ctx = withTimeout(build, 40_000, 'hydration').catch((e) => {
-      void build.then((late) => late.destroy(), () => {});
-      throw e;
-    });
-    const entry = { ctx, at: now };
+    const entry = { ctx: buildHydrationCtx(), at: now };
     hydrationSdk = entry;
-    ctx.catch(() => {
+    entry.ctx.catch(() => {
       if (hydrationSdk === entry) hydrationSdk = null;
     });
-    // Stop the old context's subscriptions once the new one has settled,
-    // whether or not it worked: the next quote builds again either way. A quote
-    // still running on the old one finishes from its own snapshot.
-    if (prev) {
-      void ctx
-        .then(() => {}, () => {})
-        .then(() => prev.ctx)
-        .then((old) => old.destroy())
-        .catch(() => {});
-    }
+    if (prev) retireHydrationCtx(prev.ctx, entry.ctx);
   }
   return hydrationSdk!.ctx;
 }
