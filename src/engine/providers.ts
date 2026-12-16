@@ -1154,28 +1154,57 @@ function hydrationConnection(): Promise<any> {
   return hydrationApi;
 }
 
-let hydrationSdk: { ctx: Promise<any>; at: number } | null = null;
-function hydrationCtx(): Promise<any> {
+/**
+ * The router and the pool service behind it, built by hand rather than with
+ * the SDK's createSdkContext. That helper also builds a DCA scheduler, which
+ * reads the dca pallet's minBudgetInNativeCurrency constant, and Hydration's
+ * runtime (spec 465) no longer has a dca pallet. So it threw on every call, but
+ * only after constructing a pool service, whose constructor subscribes to
+ * every block and every event. Nothing held that service, so nothing
+ * destroyed it: each Hydration quote left one more listener decoding every
+ * block's EVM logs, until hours later the page spent all its time hashing
+ * event signatures and froze. Only the router is used here.
+ */
+interface HydrationCtx {
+  router: any;
+  destroy: () => void;
+}
+let hydrationSdk: { ctx: Promise<HydrationCtx>; at: number } | null = null;
+function hydrationCtx(): Promise<HydrationCtx> {
   const now = Date.now();
   if (!hydrationSdk || now - hydrationSdk.at > HYDRATION_CTX_MAX_AGE_MS) {
     const prev = hydrationSdk;
-    const ctx = withTimeout(
-      (async () => {
-        const [api, { createSdkContext }] = await Promise.all([hydrationConnection(), import('@galacticcouncil/sdk')]);
-        return createSdkContext(api);
-      })(),
-      40_000,
-      'hydration',
-    );
+    const build = (async (): Promise<HydrationCtx> => {
+      const [api, { EvmClient, CachingPoolService, TradeRouter }] = await Promise.all([
+        hydrationConnection(),
+        import('@galacticcouncil/sdk'),
+      ]);
+      // The pool service subscribes the moment it exists, so anything that
+      // fails after this point must destroy it.
+      const pool = new CachingPoolService(api, new EvmClient(api));
+      try {
+        return { router: new TradeRouter(pool), destroy: () => void Promise.resolve(pool.destroy()).catch(() => {}) };
+      } catch (e) {
+        void Promise.resolve(pool.destroy()).catch(() => {});
+        throw e;
+      }
+    })();
+    // A build that settles after the timeout below is nobody's: destroy it.
+    const ctx = withTimeout(build, 40_000, 'hydration').catch((e) => {
+      void build.then((late) => late.destroy(), () => {});
+      throw e;
+    });
     const entry = { ctx, at: now };
     hydrationSdk = entry;
     ctx.catch(() => {
       if (hydrationSdk === entry) hydrationSdk = null;
     });
-    // Stop the old context's subscriptions once the new one exists. A quote
-    // still running on it finishes from its own snapshot.
+    // Stop the old context's subscriptions once the new one has settled,
+    // whether or not it worked: the next quote builds again either way. A quote
+    // still running on the old one finishes from its own snapshot.
     if (prev) {
       void ctx
+        .then(() => {}, () => {})
         .then(() => prev.ctx)
         .then((old) => old.destroy())
         .catch(() => {});
@@ -1187,7 +1216,7 @@ function hydrationCtx(): Promise<any> {
 const hydrationDex: Provider = async ({ tokenIn, tokenOut, amountInHuman }) => {
   const sdk = await hydrationCtx();
   // Asset ids ride in `address`; amounts are human units in, raw units out.
-  const trade = await sdk.api.router.getBestSell(tokenIn.address, tokenOut.address, amountInHuman);
+  const trade = await sdk.router.getBestSell(tokenIn.address, tokenOut.address, amountInHuman);
   const last = trade.swaps?.[trade.swaps.length - 1];
   const decimals = last?.assetOutDecimals ?? tokenOut.decimals;
   const outHuman = fromRaw(trade.amountOut.toString(), decimals);
