@@ -1020,7 +1020,7 @@ const inkCl: Provider = async ({ tokenIn, tokenOut, amountInHuman }) => {
   return { outHuman: fromRaw(amountOutRaw, tokenOut.decimals), router: 'Velodrome CL' };
 };
 
-// ——— Centralised venues (OKX, Binance) ———
+// ——— Centralised venues (OKX, Binance, Bybit) ———
 // Priced by walking the live order book so the quote reflects what the notional
 // would actually fill at, matching how the DEX legs are priced. On these venues
 // a token's "address" is its exchange currency code (see tokens.ts).
@@ -1244,6 +1244,7 @@ const hydrationDex: Provider = async ({ tokenIn, tokenOut, amountInHuman }) => {
 const BYBIT_TAKER_FEE = 0; // 0%
 // Bybit symbols are BASEQUOTE with no separator and only one orientation
 // exists, so resolve it once per direction and remember which side is the base.
+const BYBIT_BOOK_LEVELS = 200;
 const bybitSymbols = new Map<string, { symbol: string; tokenInIsBase: boolean }>();
 
 /** Bybit returns retCode 0 on success; anything else carries the reason. */
@@ -1272,17 +1273,16 @@ const bybitCex: Provider = async ({ tokenIn, tokenOut, amountInHuman }) => {
     if (!resolved) throw new Error(`bybit: no market for ${tokenIn.address}/${tokenOut.address}`);
     bybitSymbols.set(key, resolved);
   }
-  // Top of book only: buys price at the best ask, sells at the best bid, for the
-  // full notional regardless of the size resting there. Deliberately not a
-  // book walk — Bybit rows show the quoted price, not an executable fill, so
-  // thin top levels never turn the row into ERR.
-  const book = await bybitBook(resolved.symbol, 1);
+  // Walk the book for the full notional, like OKX and Binance: a thin top level
+  // no longer prices the whole size. 200 levels is Bybit's spot maximum.
+  const book = await bybitBook(resolved.symbol, BYBIT_BOOK_LEVELS);
   const payingQuote = !resolved.tokenInIsBase; // spending the quote buys the base
-  const top = (payingQuote ? book?.a : book?.b)?.[0];
-  const px = Number(top?.[0]);
-  if (!isFinite(px) || px <= 0) throw new Error(`bybit: empty book for ${resolved.symbol}`);
-  const out = payingQuote ? amountInHuman / px : amountInHuman * px;
-  return { outHuman: out * (1 - BYBIT_TAKER_FEE), router: 'Bybit' };
+  const levels = payingQuote ? book?.a : book?.b;
+  if (!levels?.length) throw new Error(`bybit: empty book for ${resolved.symbol}`);
+  return {
+    outHuman: walkBook(levels, payingQuote, amountInHuman) * (1 - BYBIT_TAKER_FEE),
+    router: 'Bybit',
+  };
 };
 
 const PROVIDERS: Record<QuoteRoute, Provider> = {
